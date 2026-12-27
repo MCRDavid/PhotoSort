@@ -161,7 +161,7 @@ class Sorter(private val db: Db, private val settings: Settings, places: () -> P
 
     fun placeName(p: Photo): String? {
         val place = places.nearest(p.lat ?: return null, p.lon ?: return null) ?: return null
-        return "${place.name}, ${Locale.of("", place.country).getDisplayCountry(Locale.UK)}"
+        return "${place.name}, ${Locale.Builder().setRegion(place.country).build().getDisplayCountry(Locale.UK)}"
     }
 
     private fun reason(m: Match, p: Photo, isPrivate: Boolean, folder: String, names: Map<Long, String>): String {

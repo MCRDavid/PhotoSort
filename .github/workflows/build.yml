@@ -35,7 +35,7 @@ jobs:
         env:
           PHOTOSORT_BUILD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           PHOTOSORT_BUILD_SOURCE: ${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || (github.ref == 'refs/heads/main' && 'main' || 'branch') }}
-        run: ./gradlew --no-daemon --console=plain --stacktrace :core:test :app:assembleBeta :updater:assembleBeta
+        run: ./gradlew --no-daemon --console=plain --stacktrace :core:test :app:lintDebug :updater:lintDebug :app:assembleBeta :updater:assembleBeta
       - name: Check the finished APKs
         run: |
           mkdir out

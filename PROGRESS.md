@@ -31,6 +31,10 @@ explicit check catches explicit photos (only harmless samples are used here).
 - Second emulator run (stopped early): the Updater's real download, PhotoSort's own checks and all
   four models work. Fixed a real fault it found: place names could not be opened on the phone,
   because the build renames .gz assets.
+- Third emulator run: the lock and screenshot block pass. Scans with a location failed on Android 15
+  and older, because of a call that needs Android 16. Fixed, and the build now runs Android's lint,
+  which catches that kind of fault. Emulator speed was 2.5 s a photo on CPU, mostly the explicit
+  check. This says little about the phone.
 - One signing key for both apps and all builds, used only in a separate publish job.
 
 ### 27 December 2026
