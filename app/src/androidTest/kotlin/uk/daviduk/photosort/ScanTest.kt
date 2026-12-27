@@ -5,6 +5,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.File
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -105,18 +106,27 @@ class ScanTest {
         assertEquals("Berlin, March 2025", group.name)
         assertEquals("Could not be read", find("broken.jpg").problem)
 
+        // Nothing changed, so a second scan has nothing to do.
+        assertEquals(0, scan().total)
+        assertTrue(find("newcat.jpg").facesDone)
+
         // An explicit score at the limit goes to the private queue and loses any faces.
         db.run("UPDATE photo SET explicit=0.5 WHERE id=?", cat.id)
         sorter.refresh()
         val flagged = find("newcat.jpg")
         assertEquals(Queue.PRIVATE, flagged.queue)
+        db.dropPrivateFaces(0.5f)
+        assertFalse(find("newcat.jpg").facesDone)
         assertNull("only private folders may be suggested", flagged.suggested?.takeIf { it != secretId })
         // The user's answer wins over the check.
         db.setPrivacy(listOf(cat.id), false); sorter.refresh()
         assertEquals(Queue.SUGGESTED, find("newcat.jpg").queue)
 
-        // A second scan has nothing to do, and scanning changed no file.
+        // Being flagged removed its face data, so the next scan looks at that photo again, once.
+        assertEquals(1, scan().total)
+        assertTrue(find("newcat.jpg").facesDone)
         assertEquals(0, scan().total)
+        // Scanning changed no file.
         assertEquals(before, TestFiles.root.walk().filter { it.isFile }.associate { it.path to TestFiles.sha(it) })
     }
 }

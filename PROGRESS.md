@@ -7,12 +7,12 @@ Newest first. Read this and [docs/DESIGN.md](docs/DESIGN.md) before starting wor
 | Part | State |
 | --- | --- |
 | Foundations: two apps, build checks, licences | Built, guards tested |
-| Stage 1: scan and suggest | Built, awaiting first emulator run |
-| Stage 2: review and corrections | Built, awaiting first emulator run |
-| Stage 3: approved moves and undo | Built, awaiting first emulator run |
-| PhotoSort Updater: models | Built, awaiting first emulator run |
+| Stage 1: scan and suggest | Built, passes on the emulator |
+| Stage 2: review and corrections | Built, passes on the emulator |
+| Stage 3: approved moves and undo | Built, passes on the emulator |
+| PhotoSort Updater: models | Built, passes on the emulator |
 | PhotoSort Updater: app updates | Built, needs signing key and a phone to test |
-| Workflows: build, emulator, release | Written, awaiting first run |
+| Workflows: build, emulator, release | Build and emulator run; release not tried |
 
 Not tested anywhere yet: the phone's GPU, real speed, Shizuku installs, and whether the
 explicit check catches explicit photos (only harmless samples are used here).
@@ -35,6 +35,9 @@ explicit check catches explicit photos (only harmless samples are used here).
   and older, because of a call that needs Android 16. Fixed, and the build now runs Android's lint,
   which catches that kind of fault. Emulator speed was 2.5 s a photo on CPU, mostly the explicit
   check. This says little about the phone.
+- Fourth emulator run: the full journey passes on screen (scan, suggestion, approve, confirm, move,
+  undo, group, private queue, settings). One scan test failed because the test itself was wrong
+  about a photo that stops being private; it now checks the intended behaviour.
 - One signing key for both apps and all builds, used only in a separate publish job.
 
 ### 27 December 2026
