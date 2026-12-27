@@ -26,6 +26,8 @@ explicit check catches explicit photos (only harmless samples are used here).
   For subjects with a folder, the right folder came first every time and 68% passed the strong
   match limit. No subject without a folder passed it. These subjects are far easier to tell
   apart than a real camera roll, so expect lower figures on real photos.
+- First emulator run: all five move and undo tests passed. The rest were blocked by the emulator's
+  own launcher freezing and covering the apps. The test script now deals with that.
 - One signing key for both apps and all builds, used only in a separate publish job.
 
 ### 27 December 2026

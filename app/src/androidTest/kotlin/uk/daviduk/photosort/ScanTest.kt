@@ -42,7 +42,7 @@ class ScanTest {
         scanner = Scanner(db, settings, sorter)
     }
 
-    @After fun tearDown() { db.close(); TestFiles.reset() }
+    @After fun tearDown() { if (::db.isInitialized) db.close(); TestFiles.reset() }
 
     private fun scan(): ScanProgress {
         var last = ScanProgress("")

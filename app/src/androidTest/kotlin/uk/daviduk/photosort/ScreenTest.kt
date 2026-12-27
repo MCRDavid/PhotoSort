@@ -32,6 +32,11 @@ class ScreenTest {
         val end = SystemClock.uptimeMillis() + wait
         while (SystemClock.uptimeMillis() < end) {
             device.findObject(By.textContains(text))?.let { return it }
+            // Another app on the emulator froze and its box is in the way.
+            if (device.hasObject(By.textContains("isn't responding"))) {
+                val ours = device.hasObject(By.textContains("PhotoSort"))
+                if (!ours) device.findObject(By.text("Close app"))?.click()
+            }
             SystemClock.sleep(300)
         }
         picture("missing-${text.filter { it.isLetterOrDigit() }.take(20)}")
