@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Checks finished APKs, not just the build's manifest: permissions as Android will read
+# them, and no bundled Android framework classes (Play Protect blocks those).
+# Usage: scripts/check-apk.sh <photosort.apk> <updater.apk>
+set -euo pipefail
+tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+app=$("$tools/aapt2" dump permissions "$1"); updater=$("$tools/aapt2" dump permissions "$2")
+echo "$app"; echo "$updater"
+if echo "$app" | grep -E "INTERNET|ACCESS_NETWORK_STATE|ACCESS_WIFI_STATE"; then echo "::error::PhotoSort asks for network access"; exit 1; fi
+if echo "$updater" | grep -E "MEDIA|EXTERNAL_STORAGE"; then echo "::error::The Updater asks for photo or file access"; exit 1; fi
+for apk in "$1" "$2"; do
+  tmp=$(mktemp -d); unzip -q -o "$apk" 'classes*.dex' -d "$tmp"
+  found=$(for d in "$tmp"/classes*.dex; do "$tools/dexdump" "$d" | grep "Class descriptor"; done | grep "'Landroid/" | grep -v "'Landroid/support/" || true)
+  if [ -n "$found" ]; then echo "$found" | head; echo "::error::$apk bundles Android framework classes"; exit 1; fi
+done
+echo "Both APKs passed."
