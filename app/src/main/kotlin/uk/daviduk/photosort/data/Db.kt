@@ -46,6 +46,8 @@ data class Photo(
     /** The folder the user picked instead, if any. */
     val chosen: Long?,
     val groupId: Long?,
+    /** The user's own answer: true private, false not private, null not asked. */
+    val privacy: Boolean?,
 ) {
     val name get() = path.substringAfterLast('/')
     val target get() = chosen ?: suggested
@@ -87,7 +89,8 @@ class Db(context: Context, name: String? = "photosort.db") : SQLiteOpenHelper(co
                 faces_done INTEGER NOT NULL DEFAULT 0, problem TEXT,
                 queue TEXT NOT NULL DEFAULT 'NONE', review TEXT NOT NULL DEFAULT 'OPEN',
                 suggested INTEGER, confidence REAL NOT NULL DEFAULT 0, reason TEXT NOT NULL DEFAULT '',
-                chosen INTEGER, group_id INTEGER, no_group INTEGER NOT NULL DEFAULT 0)""",
+                chosen INTEGER, group_id INTEGER, no_group INTEGER NOT NULL DEFAULT 0,
+                privacy INTEGER)""",
             "CREATE INDEX photo_folder ON photo(folder_id)",
             "CREATE INDEX photo_queue ON photo(queue, review)",
             "CREATE INDEX photo_group ON photo(group_id)",
@@ -161,13 +164,14 @@ class Db(context: Context, name: String? = "photosort.db") : SQLiteOpenHelper(co
     // Photos
 
     private val photoColumns = "id,path,folder_id,bytes,modified,explicit,taken_at,lat,lon,faces_done,problem," +
-        "queue,review,suggested,confidence,reason,chosen,group_id"
+        "queue,review,suggested,confidence,reason,chosen,group_id,privacy"
 
     private fun photo(c: Cursor) = Photo(
         c.getLong(0), c.getString(1), c.getLong(2), c.getLong(3), c.getLong(4),
         if (c.isNull(5)) null else c.getFloat(5), c.longOrNull(6), c.doubleOrNull(7), c.doubleOrNull(8),
         c.getInt(9) == 1, c.getString(10), Queue.valueOf(c.getString(11)), Review.valueOf(c.getString(12)),
         c.longOrNull(13), c.getFloat(14), c.getString(15), c.longOrNull(16), c.longOrNull(17),
+        if (c.isNull(18)) null else c.getInt(18) == 1,
     )
 
     fun photosIn(folderId: Long) = query("SELECT $photoColumns FROM photo WHERE folder_id=? ORDER BY path", folderId, row = ::photo)
@@ -226,7 +230,7 @@ class Db(context: Context, name: String? = "photosort.db") : SQLiteOpenHelper(co
 
     /** Removes face data from photos that must not have any. */
     fun dropPrivateFaces(limit: Float) {
-        val where = "SELECT p.id FROM photo p JOIN folder f ON f.id=p.folder_id WHERE f.role='PRIVATE' OR p.queue='PRIVATE' OR p.explicit>=?"
+        val where = "SELECT p.id FROM photo p JOIN folder f ON f.id=p.folder_id WHERE f.role='PRIVATE' OR p.queue='PRIVATE' OR p.privacy=1 OR (p.explicit>=? AND p.privacy IS NOT 0)"
         run("DELETE FROM face WHERE photo_id IN ($where)", limit)
         run("UPDATE photo SET faces_done=0 WHERE id IN ($where)", limit)
     }
@@ -241,6 +245,14 @@ class Db(context: Context, name: String? = "photosort.db") : SQLiteOpenHelper(co
     fun setChosen(ids: Collection<Long>, folderId: Long?) = inTransaction {
         ids.forEach { run("UPDATE photo SET chosen=? WHERE id=?", folderId, it) }
     }
+
+    fun setPrivacy(ids: Collection<Long>, isPrivate: Boolean) = inTransaction {
+        ids.forEach {
+            run("UPDATE photo SET privacy=?,suggested=NULL,chosen=NULL,group_id=NULL,queue=?,review='OPEN' WHERE id=?", if (isPrivate) 1 else 0, (if (isPrivate) Queue.PRIVATE else Queue.UNMATCHED).name, it)
+        }
+    }
+
+    fun setGroup(ids: Collection<Long>, groupId: Long?) = inTransaction { ids.forEach { run("UPDATE photo SET group_id=? WHERE id=?", groupId, it) } }
 
     fun approved(): List<Photo> =
         query("SELECT $photoColumns FROM photo WHERE review='APPROVED' AND COALESCE(chosen,suggested) IS NOT NULL ORDER BY path", row = ::photo)
