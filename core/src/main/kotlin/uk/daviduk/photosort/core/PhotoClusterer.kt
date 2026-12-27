@@ -9,7 +9,7 @@ package uk.daviduk.photosort.core
  * chain method then gives the exact result.
  */
 object PhotoClusterer {
-    const val DEFAULT_THRESHOLD = 0.80f
+    const val DEFAULT_THRESHOLD = 0.68f
     private const val BATCH = 3000
 
     /** Returns groups of indexes into [vectors], largest first. Every index appears once. */

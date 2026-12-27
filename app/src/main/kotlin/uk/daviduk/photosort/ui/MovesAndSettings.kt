@@ -105,7 +105,7 @@ fun SettingsScreen(app: PhotoSortApp, back: () -> Unit) {
                 Limit("Strong match", "How confident a suggestion must be. Higher gives fewer, safer suggestions.", app.settings.strongMatch, 0.4f..0.95f) { v -> save { app.settings.strongMatch = v } }
             }
             item {
-                Limit("Group similarity", "How alike photos must be to form a new group. Higher gives smaller, tighter groups.", app.settings.groupSimilarity, 0.6f..0.95f) { v -> save { app.settings.groupSimilarity = v } }
+                Limit("Group similarity", "How alike photos must be to form a new group. Higher gives smaller, tighter groups.", app.settings.groupSimilarity, 0.5f..0.9f) { v -> save { app.settings.groupSimilarity = v } }
             }
             item {
                 Panel {

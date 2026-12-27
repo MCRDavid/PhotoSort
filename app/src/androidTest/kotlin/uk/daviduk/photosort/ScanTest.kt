@@ -1,0 +1,122 @@
+package uk.daviduk.photosort
+
+import android.util.Log
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.io.File
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import uk.daviduk.photosort.core.Places
+import uk.daviduk.photosort.core.Vectors
+import uk.daviduk.photosort.data.Db
+import uk.daviduk.photosort.data.Queue
+import uk.daviduk.photosort.data.Role
+import uk.daviduk.photosort.data.Settings
+import uk.daviduk.photosort.engine.Engines
+import uk.daviduk.photosort.engine.PhotoReader
+import uk.daviduk.photosort.scan.Folders
+import uk.daviduk.photosort.scan.ScanProgress
+import uk.daviduk.photosort.scan.Scanner
+import uk.daviduk.photosort.scan.Sorter
+
+/** Runs the real models over sample photos. */
+@RunWith(AndroidJUnit4::class)
+class ScanTest {
+    private lateinit var db: Db
+    private lateinit var sorter: Sorter
+    private lateinit var scanner: Scanner
+    private val app get() = TestFiles.app
+    private fun dir(name: String) = File(TestFiles.root, name)
+
+    @Before fun setUp() {
+        TestFiles.reset()
+        TestFiles.installModels()
+        db = Db(app, "photosort-test.db")
+        val settings = Settings(db)
+        sorter = Sorter(db, settings) { Places.load(app.assets.open("places.tsv.gz")) }
+        scanner = Scanner(db, settings, sorter)
+    }
+
+    @After fun tearDown() { db.close(); TestFiles.reset() }
+
+    private fun scan(): ScanProgress {
+        var last = ScanProgress("")
+        scanner.scan({ Engines(app.models, db) }, { false }) { last = it }
+        return last
+    }
+
+    @Test fun modelsGiveSensibleAnswers() {
+        val files = listOf("astro", "cat", "coffee").map { TestFiles.make(it, 0, File(dir("x"), "$it.jpg")) }
+        Engines(app.models, db).use { e ->
+            Log.i("PhotoSortTest", "similarity runs on ${e.similarityOn}")
+            val photos = files.map { PhotoReader.decode(it, Engines.PHOTO_SIDE) }
+            photos.forEach { assertTrue(e.explicitScore(it) < 0.3f) }
+            val v = photos.map(e::embed)
+            assertTrue(Vectors.dot(v[0], v[1]) < 0.75f)
+            assertEquals(1, e.faces(1, photos[0]).size)
+            assertEquals(0, e.faces(3, photos[2]).size)
+            val other = PhotoReader.decode(TestFiles.make("astro", 4, File(dir("x"), "astro4.jpg")), Engines.PHOTO_SIDE)
+            assertTrue(Vectors.dot(e.embed(other), v[0]) > 0.85f)
+            assertTrue("same face", Vectors.dot(e.faces(4, other).single().vector, e.faces(1, photos[0]).single().vector) > 0.6f)
+        }
+    }
+
+    @Test fun scanSuggestsGroupsAndProtectsPrivatePhotos() {
+        repeat(4) {
+            TestFiles.make("cat", it, File(dir("Cats"), "cat$it.jpg"))
+            TestFiles.make("astro", it, File(dir("Secret"), "s$it.jpg"))
+        }
+        val inbox = dir("Inbox")
+        TestFiles.make("cat", 5, File(inbox, "newcat.jpg"), "2024:06:01 12:30:00", 53.4808, -2.2426)
+        TestFiles.make("astro", 5, File(inbox, "newsecret.jpg"))
+        repeat(3) { TestFiles.make("coffee", it, File(inbox, "coffee$it.jpg"), "2025:03:0${it + 1} 09:00:00", 52.52, 13.405) }
+        File(inbox, "broken.jpg").writeText("not a photo")
+        File(inbox, "video.mp4").writeText("not a photo")
+        val before = TestFiles.root.walk().filter { it.isFile }.associate { it.path to TestFiles.sha(it) }
+
+        assertEquals(setOf("Cats", "Inbox", "Secret"), Folders.find(TestFiles.root).map { File(it.path).name }.toSet())
+        val catsId = db.folderId(dir("Cats").path); val secretId = db.folderId(dir("Secret").path); val inboxId = db.folderId(inbox.path)
+        db.setRole(catsId, Role.LEARN); db.setRole(secretId, Role.PRIVATE); db.setRole(inboxId, Role.SORT)
+        val end = scan()
+        Log.i("PhotoSortTest", "timing: ${db.setting("timing")}")
+        assertTrue(end.timing.average > 0)
+        fun find(name: String) = db.photosIn(inboxId).first { it.name == name }
+
+        // Location survives, which needs ACCESS_MEDIA_LOCATION.
+        val cat = find("newcat.jpg")
+        assertEquals(53.4808, cat.lat!!, 0.001); assertNotNull(cat.takenAt)
+        assertEquals("Manchester, United Kingdom", sorter.placeName(cat))
+        assertEquals("$cat", Queue.SUGGESTED, cat.queue); assertEquals(catsId, cat.suggested)
+        assertTrue(cat.reason, cat.reason.contains("Cats") && cat.confidence >= 0.7f)
+
+        // Matches a private folder: private queue, and no face was ever stored.
+        val secret = find("newsecret.jpg")
+        assertEquals(Queue.PRIVATE, secret.queue); assertEquals(secretId, secret.suggested)
+        assertTrue(db.faces().none { it.photoId == secret.id || db.photo(it.photoId)!!.folderId == secretId })
+
+        val coffee = (0..2).map { find("coffee$it.jpg") }
+        assertEquals(1, coffee.map { it.groupId }.distinct().size)
+        val group = db.groups().single { it.id == coffee[0].groupId }
+        assertEquals("Berlin, March 2025", group.name)
+        assertEquals("Could not be read", find("broken.jpg").problem)
+
+        // An explicit score at the limit goes to the private queue and loses any faces.
+        db.run("UPDATE photo SET explicit=0.5 WHERE id=?", cat.id)
+        sorter.refresh()
+        val flagged = find("newcat.jpg")
+        assertEquals(Queue.PRIVATE, flagged.queue)
+        assertNull("only private folders may be suggested", flagged.suggested?.takeIf { it != secretId })
+        // The user's answer wins over the check.
+        db.setPrivacy(listOf(cat.id), false); sorter.refresh()
+        assertEquals(Queue.SUGGESTED, find("newcat.jpg").queue)
+
+        // A second scan has nothing to do, and scanning changed no file.
+        assertEquals(0, scan().total)
+        assertEquals(before, TestFiles.root.walk().filter { it.isFile }.associate { it.path to TestFiles.sha(it) })
+    }
+}

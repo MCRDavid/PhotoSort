@@ -15,7 +15,7 @@ class Settings(private val db: Db) {
     /** Average similarity needed to group photos together. */
     var groupSimilarity: Float
         get() = db.setting("group_similarity")?.toFloatOrNull() ?: uk.daviduk.photosort.core.PhotoClusterer.DEFAULT_THRESHOLD
-        set(v) = db.setSetting("group_similarity", v.coerceIn(0.6f, 0.95f).toString())
+        set(v) = db.setSetting("group_similarity", v.coerceIn(0.5f, 0.9f).toString())
 
     /** Where new folders are made. */
     var newFolderParent: String?
