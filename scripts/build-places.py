@@ -9,8 +9,8 @@ rows = []
 with zipfile.ZipFile(sys.argv[1]) as z, z.open("cities1000.txt") as f:
     for line in io.TextIOWrapper(f, "utf-8"):
         c = line.rstrip("\n").split("\t")
-        # Skip historical, abandoned and destroyed places.
-        if c[7] in ("PPLH", "PPLQ", "PPLW", "PPLCH"):
+        # Skip parts of towns, and historical, abandoned and destroyed places.
+        if c[7] in ("PPLX", "PPLH", "PPLQ", "PPLW", "PPLCH"):
             continue
         rows.append((c[8], c[1], f"{float(c[4]):.4f}", f"{float(c[5]):.4f}"))
 rows.sort()

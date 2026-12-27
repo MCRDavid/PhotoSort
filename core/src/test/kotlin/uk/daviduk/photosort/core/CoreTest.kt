@@ -119,7 +119,7 @@ class CoreTest {
     }
 
     @Test fun splitGivesAtLeastTwoParts() {
-        val a = noise(); val b = near(a, 0.5f)
+        val a = noise(); val b = noise().mapIndexed { i, x -> a[i] + 0.5f * x }.toFloatArray()
         val parts = PhotoClusterer.split(List(10) { near(if (it < 5) a else b, 0.1f) }, 0.5f)
         assertEquals(setOf((0..4).toList(), (5..9).toList()), parts.toSet())
         assertTrue(PhotoClusterer.cluster(emptyList()).isEmpty())

@@ -25,15 +25,20 @@ object PhotoClusterer {
             .sortedWith(compareByDescending<List<Int>> { it.size }.thenBy { it.first() })
     }
 
-    /** Splits one group by raising the threshold until it falls into at least two parts. */
-    fun split(vectors: List<FloatArray>, from: Float = DEFAULT_THRESHOLD): List<List<Int>> {
+    /**
+     * Splits one group into at least two parts. Tries rising thresholds and keeps the one
+     * with the largest second part, so it finds two subjects rather than one odd photo.
+     */
+    fun split(vectors: List<FloatArray>, from: Float = 0.5f): List<List<Int>> {
+        var best: List<List<Int>> = emptyList()
         var threshold = from
         while (threshold < 0.995f) {
             val parts = cluster(vectors, threshold)
-            if (parts.size > 1) return parts
-            threshold += 0.01f
+            if (parts.size > 1 && (best.isEmpty() || parts[1].size > best[1].size)) best = parts
+            if (parts.size == vectors.size) break
+            threshold += 0.02f
         }
-        return cluster(vectors, 0.0f)
+        return best.ifEmpty { listOf(vectors.indices.toList()) }
     }
 
     private fun merge(vectors: List<FloatArray>, start: List<IntArray>, threshold: Float): List<IntArray> {
