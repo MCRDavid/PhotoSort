@@ -38,7 +38,7 @@ class ScanTest {
         TestFiles.installModels()
         db = Db(app, "photosort-test.db")
         val settings = Settings(db)
-        sorter = Sorter(db, settings) { Places.load(app.assets.open("places.tsv.gz")) }
+        sorter = Sorter(db, settings) { Places.load(app.assets.open("places.bin")) }
         scanner = Scanner(db, settings, sorter)
     }
 

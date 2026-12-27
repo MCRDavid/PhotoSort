@@ -67,8 +67,8 @@ android {
     }
 
     androidResources {
-        // Already compressed.
-        noCompress += "gz"
+        // Already compressed (gzip). Not named .gz, because the build would unpack and rename it.
+        noCompress += "bin"
     }
 }
 

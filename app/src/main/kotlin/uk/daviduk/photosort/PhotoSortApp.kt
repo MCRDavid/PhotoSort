@@ -22,7 +22,7 @@ class PhotoSortApp : Application() {
     val settings by lazy { Settings(db) }
     val models by lazy { ModelStore(this) }
     val updater by lazy { UpdaterLink(this) }
-    val sorter by lazy { Sorter(db, settings) { Places.load(assets.open("places.tsv.gz")) } }
+    val sorter by lazy { Sorter(db, settings) { Places.load(assets.open("places.bin")) } }
     val mover by lazy {
         // Tells the phone's gallery about the new location.
         Mover(db) { paths -> MediaScannerConnection.scanFile(this, paths.toTypedArray(), null, null) }

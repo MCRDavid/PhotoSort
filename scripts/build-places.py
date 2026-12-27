@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Rebuilds the offline place list from GeoNames cities1000 (CC BY 4.0).
 
-Usage: python3 scripts/build-places.py cities1000.zip app/src/main/assets/places.tsv.gz
+Usage: python3 scripts/build-places.py cities1000.zip app/src/main/assets/places.bin
 """
 import gzip, io, sys, zipfile
 

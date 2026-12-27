@@ -28,6 +28,9 @@ explicit check catches explicit photos (only harmless samples are used here).
   apart than a real camera roll, so expect lower figures on real photos.
 - First emulator run: all five move and undo tests passed. The rest were blocked by the emulator's
   own launcher freezing and covering the apps. The test script now deals with that.
+- Second emulator run (stopped early): the Updater's real download, PhotoSort's own checks and all
+  four models work. Fixed a real fault it found: place names could not be opened on the phone,
+  because the build renames .gz assets.
 - One signing key for both apps and all builds, used only in a separate publish job.
 
 ### 27 December 2026

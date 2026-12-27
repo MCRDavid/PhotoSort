@@ -92,7 +92,7 @@ class CoreTest {
     // Places
 
     @Test fun namesPlacesOffline() {
-        val places = Places.load(File("../app/src/main/assets/places.tsv.gz").inputStream())
+        val places = Places.load(File("../app/src/main/assets/places.bin").inputStream())
         assertEquals("GB", places.nearest(53.4808, -2.2426)!!.country)
         assertEquals("Manchester", places.nearest(53.4808, -2.2426)!!.name)
         assertEquals("DE", places.nearest(52.52, 13.405)!!.country)
