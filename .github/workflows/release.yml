@@ -1,0 +1,71 @@
+name: Release
+
+# Pushing a tag such as v0.1.0 builds, signs and publishes both apps. See docs/RELEASING.md.
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the tag matches both apps' version
+        run: |
+          for app in app updater; do
+            version=$(sed -n 's/.*versionName *= *"\(.*\)".*/\1/p' $app/build.gradle.kts)
+            if [ "$GITHUB_REF_NAME" != "v$version" ]; then echo "::error::$app is version $version, not $GITHUB_REF_NAME"; exit 1; fi
+          done
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-disabled: true
+      - run: ./gradlew --no-daemon --console=plain --stacktrace :core:test :app:assembleRelease :updater:assembleRelease
+      - name: Check the finished APKs
+        run: |
+          mkdir out
+          cp app/build/outputs/apk/release/app-release-unsigned.apk out/photosort-app.apk
+          cp updater/build/outputs/apk/release/updater-release-unsigned.apk out/photosort-updater.apk
+          scripts/check-apk.sh out/photosort-app.apk out/photosort-updater.apk
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: apks
+          path: out/
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: apks
+          path: in
+      - name: Sign
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          SIGNING_KEYSTORE_PASSWORD: ${{ secrets.SIGNING_KEYSTORE_PASSWORD }}
+        run: scripts/sign-apks.sh in/photosort-app.apk in/photosort-updater.apk "$GITHUB_REF_NAME"
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" "photosort-app-$GITHUB_REF_NAME.apk" "photosort-updater-$GITHUB_REF_NAME.apk" \
+            --title "PhotoSort $GITHUB_REF_NAME" --generate-notes --verify-tag

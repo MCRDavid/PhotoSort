@@ -6,14 +6,27 @@ Newest first. Read this and [docs/DESIGN.md](docs/DESIGN.md) before starting wor
 
 | Part | State |
 | --- | --- |
-| Foundations: two apps, build checks, licences | In progress |
-| Stage 1: scan and suggest | To do |
-| Stage 2: review and corrections | To do |
-| Stage 3: approved moves and undo | To do |
-| PhotoSort Updater | To do |
-| Emulator tests in GitHub Actions | To do |
+| Foundations: two apps, build checks, licences | Built, guards tested |
+| Stage 1: scan and suggest | Built, awaiting first emulator run |
+| Stage 2: review and corrections | Built, awaiting first emulator run |
+| Stage 3: approved moves and undo | Built, awaiting first emulator run |
+| PhotoSort Updater: models | Built, awaiting first emulator run |
+| PhotoSort Updater: app updates | Built, needs signing key and a phone to test |
+| Workflows: build, emulator, release | Written, awaiting first run |
+
+Not tested anywhere yet: the phone's GPU, real speed, Shizuku installs, and whether the
+explicit check catches explicit photos (only harmless samples are used here).
 
 ## Log
+
+### 27 December 2026 (later)
+- Both apps compile. Adding INTERNET, or ONNX Runtime 1.29.0, to PhotoSort fails the build as intended.
+- Set defaults using 240 public photos (Imagenette, 10 subjects). Group similarity went from 0.80
+  to 0.68: at 0.80 only 34 of 120 photos were grouped, at 0.68 it was 87, with no mixed groups.
+  For subjects with a folder, the right folder came first every time and 68% passed the strong
+  match limit. No subject without a folder passed it. These subjects are far easier to tell
+  apart than a real camera roll, so expect lower figures on real photos.
+- One signing key for both apps and all builds, used only in a separate publish job.
 
 ### 27 December 2026
 - Checked the four models: all download and match the SHA-256 values in the brief.
