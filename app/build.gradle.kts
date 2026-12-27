@@ -11,7 +11,7 @@ val buildSource = providers.environmentVariable("PHOTOSORT_BUILD_SOURCE").orElse
 
 android {
     namespace = "uk.daviduk.photosort"
-    compileSdk = 37
+    compileSdk { version = release(37) { minorApiLevel = 1 } }
 
     defaultConfig {
         applicationId = "uk.daviduk.photosort"
