@@ -1,0 +1,86 @@
+package uk.daviduk.photosort.core
+
+/**
+ * Groups photos by similarity using average linkage: two groups join only when their
+ * photos are alike on average, so one odd photo cannot chain two subjects together.
+ *
+ * The average similarity between two groups equals dot(sumA, sumB) / (sizeA * sizeB), so
+ * only one summed vector per group is needed, not a full matrix. The nearest neighbour
+ * chain method then gives the exact result.
+ */
+object PhotoClusterer {
+    const val DEFAULT_THRESHOLD = 0.80f
+    private const val BATCH = 3000
+
+    /** Returns groups of indexes into [vectors], largest first. Every index appears once. */
+    fun cluster(vectors: List<FloatArray>, threshold: Float = DEFAULT_THRESHOLD): List<List<Int>> {
+        if (vectors.isEmpty()) return emptyList()
+        var groups = vectors.indices.map { intArrayOf(it) }
+        // Large sets: group each batch first, then group the results together.
+        if (groups.size > BATCH) {
+            groups = groups.chunked(BATCH).flatMap { merge(vectors, it, threshold) }
+        }
+        return merge(vectors, groups, threshold)
+            .map { it.sorted() }
+            .sortedWith(compareByDescending<List<Int>> { it.size }.thenBy { it.first() })
+    }
+
+    /** Splits one group by raising the threshold until it falls into at least two parts. */
+    fun split(vectors: List<FloatArray>, from: Float = DEFAULT_THRESHOLD): List<List<Int>> {
+        var threshold = from
+        while (threshold < 0.995f) {
+            val parts = cluster(vectors, threshold)
+            if (parts.size > 1) return parts
+            threshold += 0.01f
+        }
+        return cluster(vectors, 0.0f)
+    }
+
+    private fun merge(vectors: List<FloatArray>, start: List<IntArray>, threshold: Float): List<IntArray> {
+        val n = start.size
+        val members = arrayOfNulls<IntArray>(n)
+        val sums = arrayOfNulls<FloatArray>(n)
+        for (i in 0 until n) {
+            members[i] = start[i]
+            val sum = FloatArray(vectors[start[i][0]].size)
+            for (m in start[i]) Vectors.addTo(sum, vectors[m])
+            sums[i] = sum
+        }
+        val done = ArrayList<IntArray>()
+        val active = ArrayList<Int>(n).apply { addAll(0 until n) }
+        val chain = ArrayList<Int>()
+
+        fun similarity(a: Int, b: Int): Float =
+            Vectors.dot(sums[a]!!, sums[b]!!) / (members[a]!!.size.toFloat() * members[b]!!.size)
+
+        while (active.isNotEmpty()) {
+            if (chain.isEmpty()) chain += active[0]
+            val top = chain.last()
+            val previous = if (chain.size > 1) chain[chain.size - 2] else -1
+            // Prefer the previous link on ties so the chain always ends.
+            var best = previous
+            var bestSim = if (previous >= 0) similarity(top, previous) else Float.NEGATIVE_INFINITY
+            for (other in active) {
+                if (other == top || other == previous) continue
+                val s = similarity(top, other)
+                if (s > bestSim) { bestSim = s; best = other }
+            }
+            if (best < 0 || bestSim < threshold) {
+                // Average linkage never gets closer by merging others, so this group is final.
+                done += members[top]!!
+                active.remove(top)
+                chain.removeAt(chain.size - 1)
+            } else if (best == previous) {
+                chain.removeAt(chain.size - 1)
+                chain.removeAt(chain.size - 1)
+                Vectors.addTo(sums[previous]!!, sums[top]!!)
+                members[previous] = members[previous]!! + members[top]!!
+                active.remove(top)
+                sums[top] = null
+            } else {
+                chain += best
+            }
+        }
+        return done
+    }
+}

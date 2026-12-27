@@ -1,0 +1,51 @@
+# Design
+
+## Two apps
+
+| App | Internet | Photos and files | Job |
+| --- | --- | --- | --- |
+| PhotoSort (`uk.daviduk.photosort`) | **No permission** | All files access | Scan, suggest, review, move |
+| PhotoSort Updater (`uk.daviduk.photosort.updater`) | Yes | **No permission** | Download models and app updates |
+
+Android has no way to limit an app to certain sites. Splitting the work means the app
+that can read photos cannot go online, and Android itself enforces that. The build
+fails if PhotoSort's merged manifest contains `INTERNET` or `ACCESS_NETWORK_STATE`, or
+if the Updater's contains any photo or storage permission.
+
+PhotoSort sends the Updater nothing about photos. It asks two fixed questions: "is a
+model file ready?" and "is there an update?". The Updater answers only apps signed with
+the same key.
+
+## Trust in downloads
+
+1. HTTPS only, using Android's own certificate authorities (not ones added by a user).
+2. A fixed list of hosts, checked again at every redirect.
+3. Each model has a fixed address (pinned to one commit), size and SHA-256 built into both
+   apps. The Updater checks them after download, then PhotoSort checks them again itself.
+4. App updates must match the SHA-256 GitHub publishes, be the same app, be signed with the
+   same key as the installed app, and not be older.
+
+Certificate pinning is deliberately not used. GitHub and Hugging Face change certificates
+without notice, and a stale pin would stop the Updater working, including the update that
+would fix it. The hash and signature checks are stronger: they hold even if a site or its
+certificate is compromised.
+
+## Sorting
+
+1. Explicit check first. Flagged photos (medium + high at or above the limit) go to the
+   private queue. No face detection, names or places. Compared only with private folders.
+2. Similarity (SigLIP 2) against every chosen folder: the average of the nearest three
+   examples, and the folder average.
+3. A photo that strongly matches a private folder also goes to the private queue, before
+   any face work.
+4. Otherwise faces, date and place add evidence.
+5. A small on-device model turns this into a confidence. It is trained on your own sorted
+   folders by hiding each photo and seeing whether its real folder is chosen, so confidence
+   reflects how well it does on your folders. Corrections are used as extra examples.
+6. No strong match: grouped by similarity into proposed new groups.
+
+## Moves
+
+A move is a rename on the same storage, so the bytes, dates and EXIF do not change. Each
+move is written to the log before it happens and confirmed after. Existing files are never
+overwritten; a number is added to the name instead. Nothing in PhotoSort deletes photos.

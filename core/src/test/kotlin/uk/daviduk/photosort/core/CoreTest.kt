@@ -1,0 +1,201 @@
+package uk.daviduk.photosort.core
+
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.io.IOException
+import java.security.MessageDigest
+import java.util.Random
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class CoreTest {
+    private val random = Random(7)
+    private fun noise(size: Int = 64) = FloatArray(size) { random.nextGaussian().toFloat() }
+    /** A photo of subject [centre]: similar to others of it, but not the same. */
+    private fun near(centre: FloatArray, spread: Float = 0.4f): FloatArray {
+        val n = noise(centre.size)
+        return Vectors.normalise(FloatArray(centre.size) { centre[it] + spread * n[it] })
+    }
+
+    // Downloads
+
+    @Test fun verifiedCopyKeepsOnlyExactFiles() {
+        val dir = java.nio.file.Files.createTempDirectory("vc").toFile()
+        val data = ByteArray(100_000) { (it * 31).toByte() }
+        val sha = VerifiedCopy.hex(MessageDigest.getInstance("SHA-256").digest(data))
+        val good = File(dir, "good")
+        VerifiedCopy.copy(ByteArrayInputStream(data), good, data.size.toLong(), sha)
+        assertTrue(good.readBytes().contentEquals(data))
+        val changed = data.copyOf().also { it[500] = (it[500] + 1).toByte() }
+        for (bad in listOf(changed, data.copyOf(99_999), data + 1)) {
+            val target = File(dir, "bad")
+            assertThrows(IOException::class.java) {
+                VerifiedCopy.copy(ByteArrayInputStream(bad), target, data.size.toLong(), sha)
+            }
+            assertFalse(target.exists())
+            assertFalse(File(dir, "bad.part").exists())
+        }
+    }
+
+    @Test fun onlyListedHttpsHostsAreAllowed() {
+        ModelFiles.ALL.forEach { assertTrue(it.url, AllowedHosts.check(it.url)); assertEquals(64, it.sha256.length) }
+        assertTrue(AllowedHosts.check("https://us.aws.cdn.hf.co/x"))
+        assertTrue(AllowedHosts.check("https://release-assets.githubusercontent.com/x"))
+        for (bad in listOf(
+            "http://github.com/x", "https://github.com.evil.example/x", "https://evilgithub.com/x",
+            "https://evilhf.co/x", "https://github.com@evil.example/x", "https://user@github.com/x",
+            "https://github.com:8443/x", "file:///etc/hosts", "not a url",
+        )) assertFalse(bad, AllowedHosts.check(bad))
+    }
+
+    // Updates
+
+    private fun releasesJson(tag: String, pre: Boolean, commit: String, digest: String = "sha256:" + "a".repeat(64)) = """
+        [{"tag_name":"$tag","prerelease":$pre,"target_commitish":"$commit","assets":[
+          {"name":"photosort-app-x.apk","size":5,"digest":"$digest","browser_download_url":"${ReleaseParser.DOWNLOAD_PREFIX}$tag/photosort-app-x.apk"},
+          {"name":"photosort-updater-x.apk","size":5,"digest":"$digest","browser_download_url":"https://evil.example/photosort-updater-x.apk"}]}]"""
+
+    @Test fun updatesFollowTheRightChannel() {
+        val stable = ReleaseParser.parse(releasesJson("v1.0.10", false, "main"))
+        val release = InstalledBuild("1.0.9", "", true, "release")
+        assertNotNull(UpdateDecision.decide(stable, UpdateTarget.PHOTOSORT, release))
+        assertNull(UpdateDecision.decide(stable, UpdateTarget.PHOTOSORT, release.copy(versionName = "1.0.10")))
+        // An APK hosted anywhere else is ignored.
+        assertNull(UpdateDecision.decide(stable, UpdateTarget.UPDATER, release))
+        val test = ReleaseParser.parse(releasesJson("pr-3", true, "abc"))
+        val build = InstalledBuild("1.0.9", "def", false, "pr-3")
+        assertNotNull(UpdateDecision.decide(test, UpdateTarget.PHOTOSORT, build))
+        assertNull(UpdateDecision.decide(test, UpdateTarget.PHOTOSORT, build.copy(commit = "ABC")))
+        assertNull(UpdateDecision.decide(test, UpdateTarget.PHOTOSORT, release))
+    }
+
+    @Test fun apkWithoutPublishedHashIsIgnored() {
+        assertNull(ReleaseParser.parse(releasesJson("v2.0.0", false, "main", "")).single().apk(UpdateTarget.PHOTOSORT))
+    }
+
+    // Moves
+
+    @Test fun moveNamesNeverClash() {
+        assertEquals("a.jpg", MovePlanner.freeName("a.jpg") { false })
+        assertEquals("a (2).jpg", MovePlanner.freeName("a.jpg") { it in setOf("a.jpg", "a (1).jpg") })
+        assertEquals("noext (1)", MovePlanner.freeName("noext") { it == "noext" })
+        assertTrue(MovePlanner.isPhoto("X.HEIC")); assertFalse(MovePlanner.isPhoto("v.mp4")); assertFalse(MovePlanner.isPhoto(".a.jpg"))
+        assertNull(MovePlanner.folderNameProblem("Lake trip 2026"))
+        for (bad in listOf("", "  ", "../x", "a/b", ".hidden", "x.")) assertNotNull(bad, MovePlanner.folderNameProblem(bad))
+    }
+
+    // Places
+
+    @Test fun namesPlacesOffline() {
+        val places = Places.load(File("../app/src/main/assets/places.tsv.gz").inputStream())
+        assertEquals("GB", places.nearest(53.4808, -2.2426)!!.country)
+        assertEquals("Manchester", places.nearest(53.4808, -2.2426)!!.name)
+        assertEquals("DE", places.nearest(52.52, 13.405)!!.country)
+        assertEquals("FJ", places.nearest(-17.79, 177.42)!!.country)
+        assertNull(places.nearest(0.0, 0.0)); assertNull(places.nearest(45.0, -40.0)); assertNull(places.nearest(999.0, 1.0))
+    }
+
+    // Grouping
+
+    @Test fun groupsBySubject() {
+        val subjects = List(4) { noise() }
+        val vectors = List(60) { near(subjects[it % 4]) } + List(5) { Vectors.normalise(noise()) }
+        val groups = PhotoClusterer.cluster(vectors, 0.6f)
+        assertEquals((0 until 65).toSet(), groups.flatten().toSet())
+        assertEquals(65, groups.sumOf { it.size })
+        assertEquals(listOf(15, 15, 15, 15), groups.take(4).map { it.size })
+        groups.take(4).forEach { g -> assertEquals(1, g.map { it % 4 }.distinct().size) }
+    }
+
+    @Test fun largeSetsAreGroupedInBatches() {
+        val subjects = List(3) { noise(16) }
+        val groups = PhotoClusterer.cluster(List(3500) { near(subjects[it % 3], 0.2f) }, 0.6f)
+        assertEquals(3, groups.size)
+    }
+
+    @Test fun splitGivesAtLeastTwoParts() {
+        val a = noise(); val b = near(a, 0.5f)
+        val parts = PhotoClusterer.split(List(10) { near(if (it < 5) a else b, 0.1f) }, 0.5f)
+        assertEquals(setOf((0..4).toList(), (5..9).toList()), parts.toSet())
+        assertTrue(PhotoClusterer.cluster(emptyList()).isEmpty())
+    }
+
+    // Matching
+
+    private fun library(withContext: Boolean = false): Pair<List<FloatArray>, List<Example>> {
+        // Folder 1 mixes two subjects, so its average alone looks like neither.
+        val subjects = List(4) { noise() }
+        var id = 0L
+        val examples = subjects.flatMapIndexed { s, c ->
+            val folder = if (s < 2) 1L else s.toLong()
+            List(20) { Example(folder, PhotoFacts(id++, near(c), people = if (withContext && s == 2) setOf(9L) else emptySet())) }
+        }
+        return subjects to examples
+    }
+    private val folders = listOf(FolderInfo(1, false), FolderInfo(2, false), FolderInfo(3, true))
+
+    @Test fun findsMixedFolderByNearestPhotos() {
+        val (subjects, examples) = library()
+        val m = FolderMatcher(folders, examples)
+        val test = m.train()
+        assertTrue("$test", test.right >= test.tested * 0.95)
+        for (s in 0..1) {
+            val best = m.match(PhotoFacts(-1, near(subjects[s])), true).first()
+            assertEquals(1L, best.folderId); assertTrue("${best.confidence}", best.confidence > 0.7f)
+        }
+        val stranger = m.match(PhotoFacts(-1, Vectors.normalise(noise())), true).first()
+        assertTrue("${stranger.confidence}", stranger.confidence < 0.4f)
+    }
+
+    @Test fun privateFoldersCanBeTheOnlyChoice() {
+        val (subjects, examples) = library()
+        val m = FolderMatcher(folders, examples)
+        assertEquals(listOf(3L), m.match(PhotoFacts(-1, near(subjects[0])), false) { it.isPrivate }.map { it.folderId })
+    }
+
+    @Test fun namedPersonAddsEvidence() {
+        val (subjects, examples) = library(withContext = true)
+        val m = FolderMatcher(folders, examples)
+        val v = near(subjects[2], 1.2f)
+        fun p(people: Set<Long>, context: Boolean) =
+            m.match(PhotoFacts(-1, v, people = people), context).first { it.folderId == 2L }.confidence
+        assertTrue(p(setOf(9L), true) > p(emptySet(), true) + 0.1f)
+        assertEquals(p(emptySet(), true), p(setOf(9L), false), 1e-6f)
+    }
+
+    @Test fun rejectionsLowerConfidence() {
+        val (subjects, examples) = library()
+        val v = near(subjects[2])
+        val before = FolderMatcher(folders, examples).match(PhotoFacts(-1, v), true).first { it.folderId == 2L }
+        val after = FolderMatcher(folders, examples, listOf(Rejection(2, v))).match(PhotoFacts(-1, v), true).first { it.folderId == 2L }
+        assertTrue(after.confidence < before.confidence - 0.2f)
+    }
+
+    @Test fun littleDataKeepsDefaultsAndNeverCrashes() {
+        assertTrue(FolderMatcher(folders, emptyList()).match(PhotoFacts(1, Vectors.normalise(noise())), true).isEmpty())
+        val one = FolderMatcher(folders, library().second.filter { it.folderId == 2L })
+        assertEquals(0, one.train().tested)
+        assertEquals(1, one.match(PhotoFacts(-1, Vectors.normalise(noise())), true).size)
+    }
+
+    // People
+
+    @Test fun facesGroupAndRespectCorrections() {
+        val a = noise(128); val b = noise(128)
+        val faces = List(12) {
+            FaceClusterer.Face(it.toLong(), it.toLong(), near(if (it < 6) a else b, 0.3f), 0.2f, 0.2f, 0.5f, 0.5f, 0.9f, null)
+        }
+        val first = FaceClusterer.cluster(faces, emptyList(), emptyList(), emptyList())
+        assertEquals(2, first.fresh.size)
+        val named = faces.map { FaceClusterer.Face(it.id, it.mediaId, it.embedding, .2f, .2f, .5f, .5f, .9f, if (it.id < 6) "sam" else null) }
+        val not = FaceClusterer.FaceAssertion(0, .2f, .2f, .5f, .5f, "sam", include = false)
+        val second = FaceClusterer.cluster(named, listOf(FaceClusterer.PersonSeed("sam", true, 6)), listOf(not), emptyList())
+        val sam = second.resolved.single { it.first == "sam" }.second.faceIds
+        assertFalse(0L in sam); assertTrue(sam.containsAll(listOf(1L, 2L, 3L, 4L, 5L)))
+    }
+}
