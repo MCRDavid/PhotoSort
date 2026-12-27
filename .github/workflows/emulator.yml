@@ -6,7 +6,7 @@ name: Emulator tests
 
 on:
   push:
-    branches: [main, 'claude/**']
+    branches: [main]
     paths-ignore: ['**.md', 'licences/**']
   pull_request:
     paths-ignore: ['**.md', 'licences/**']
