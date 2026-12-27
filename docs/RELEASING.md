@@ -7,25 +7,26 @@ names, corrections and moves, but not the photos). Keep two private backups.
 
 ## One-off: make the key (maintainer)
 
-On your own computer, with Java installed:
+Java is not needed, only OpenSSL. Use Termux on an Android phone (`pkg install openssl-tool`),
+Git Bash on Windows, or a terminal on macOS or Linux. Run these in a private folder:
 
 ```
-keytool -genkeypair -keystore photosort.jks -alias photosort -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=PhotoSort"
+openssl req -x509 -newkey rsa:4096 -sha256 -days 10000 -nodes -subj "/CN=PhotoSort" -keyout key.pem -out cert.pem
+openssl pkcs12 -export -name photosort -inkey key.pem -in cert.pem -out photosort.p12
+openssl pkcs12 -in photosort.p12 -noout && rm key.pem cert.pem
+base64 photosort.p12 > photosort-key.txt
 ```
 
-Use a strong password. The alias must be `photosort`. Never commit the file or paste it into a chat.
-
-Turn it into text:
-
-- Windows PowerShell: `[Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\photosort.jks")) | Set-Clipboard`
-- macOS: `base64 -i photosort.jks | pbcopy`
-- Linux: `base64 -w0 photosort.jks`
+The second command asks for a new password twice; use a strong one. The third asks for it again
+to check the file, then removes the unprotected parts. The name must be `photosort`. Back up
+`photosort.p12` and its password. Never commit them or paste them into a chat, and delete
+`photosort-key.txt` once the secret is saved.
 
 Then in the repository: Settings, Secrets and variables, Actions, New repository secret:
 
 | Secret | Value |
 | --- | --- |
-| `SIGNING_KEYSTORE_BASE64` | the text from the step above |
+| `SIGNING_KEYSTORE_BASE64` | everything in `photosort-key.txt` |
 | `SIGNING_KEYSTORE_PASSWORD` | the password |
 
 ## Test builds
