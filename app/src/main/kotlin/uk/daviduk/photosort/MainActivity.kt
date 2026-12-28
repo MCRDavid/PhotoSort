@@ -13,6 +13,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
 import uk.daviduk.photosort.ui.LockScreen
 import uk.daviduk.photosort.ui.PhotoSortScreens
 import uk.daviduk.photosort.ui.PhotoSortTheme
@@ -25,6 +26,8 @@ class MainActivity : ComponentActivity() {
     /** Goes up each time the app comes back, so permissions are checked again. */
     private var resumes by mutableIntStateOf(0)
     private var asking: CancellationSignal? = null
+    /** Android's own permission box pauses this screen too, and its answer must reach the screen that asked. */
+    private var permissionBox = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
@@ -33,7 +36,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             PhotoSortTheme {
-                if (unlocked) PhotoSortScreens(application as PhotoSortApp, resumes)
+                if (unlocked) PhotoSortScreens(application as PhotoSortApp, resumes) { permissionBox = true }
                 else LockScreen(lockMessage, ::unlock)
             }
         }
@@ -41,12 +44,26 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        permissionBox = false
         resumes++
         if (!unlocked && asking == null) unlock()
     }
 
+    /**
+     * Locks here and not only in onStop: someone who leaves and comes straight back can return
+     * before Android stops the app, and onStop is then never called.
+     */
+    override fun onPause() {
+        super.onPause()
+        if (!permissionBox) lock()
+    }
+
     override fun onStop() {
         super.onStop()
+        lock()
+    }
+
+    private fun lock() {
         unlocked = false
         Thumbs.clear()
     }
@@ -69,7 +86,8 @@ class MainActivity : ComponentActivity() {
             .authenticate(signal, mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
                     if (asking === signal) asking = null
-                    unlocked = true
+                    // An unlock that finishes after the app has left the screen does not count.
+                    if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) unlocked = true
                 }
 
                 override fun onAuthenticationError(code: Int, message: CharSequence) {

@@ -25,6 +25,8 @@ explicit check catches explicit photos (only harmless samples are used here).
   separate photos, which LiteRT's graphics code rejects. scripts/build-explicit-graph.py rewrites
   the steps with the same weights. Answers were identical on 15 test pictures, it is quicker on a
   processor too, and a software graphics chip accepts all of it. Not yet timed on the phone.
+- The emulator's lock test found a real gap: leaving PhotoSort and coming straight back could skip
+  the lock, because Android had only paused the app, not stopped it. It now locks when paused.
 - Faster checks on GitHub: pull requests now keep their build cache (before, every run started
   from nothing), tests and lint run beside the APK build, and the models are kept between runs.
 - First report from a real phone: a scan estimated 900 minutes. The time per photo and number of

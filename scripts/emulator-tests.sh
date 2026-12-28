@@ -43,7 +43,7 @@ run ScreenTest#step1_updaterDownloadsModelsAndPhotoSortTakesThem 600
 run ScanTest 420
 run ScreenTest#step2_scanReviewMoveUndo 420
 adb shell locksettings set-pin 1234
-run ScreenTest#step3_lockAndScreenshotBlock 120
+run ScreenTest#step3_lockAndScreenshotBlock 180
 adb shell locksettings clear --old 1234
 
 adb pull /sdcard/Download/photosort-shots "$out/" >/dev/null 2>&1

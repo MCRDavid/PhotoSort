@@ -58,7 +58,7 @@ fun LockScreen(message: String?, onUnlock: () -> Unit) = Surface(Modifier.fillMa
 
 /** Which screen is showing: a name, with an id after a colon where needed. */
 @Composable
-fun PhotoSortScreens(app: PhotoSortApp, resumes: Int) {
+fun PhotoSortScreens(app: PhotoSortApp, resumes: Int, onAskPermission: () -> Unit = {}) {
     var path by rememberSaveable { mutableStateOf("home") }
     val here = path.substringAfterLast('/')
     val back = { path = path.substringBeforeLast('/', "home") }
@@ -75,7 +75,7 @@ fun PhotoSortScreens(app: PhotoSortApp, resumes: Int) {
         "person" -> PersonScreen(app, id, back)
         "moves" -> MovesScreen(app, back)
         "settings" -> SettingsScreen(app, back)
-        else -> HomeScreen(app, resumes, open)
+        else -> HomeScreen(app, resumes, onAskPermission, open)
     }
 }
 
@@ -85,7 +85,7 @@ private class HomeCounts(
 )
 
 @Composable
-fun HomeScreen(app: PhotoSortApp, resumes: Int, open: (String) -> Unit) {
+fun HomeScreen(app: PhotoSortApp, resumes: Int, onAskPermission: () -> Unit, open: (String) -> Unit) {
     val context = LocalContext.current
     var checks by remember { mutableIntStateOf(0) }
     val files = remember(resumes, checks) { Environment.isExternalStorageManager() }
@@ -156,6 +156,7 @@ fun HomeScreen(app: PhotoSortApp, resumes: Int, open: (String) -> Unit) {
                     Text("Allow photo locations", fontWeight = FontWeight.SemiBold)
                     Text("Android hides where photos were taken unless you allow this. Choose \"Allow all\" when asked.")
                     Button({
+                        onAskPermission()
                         ask.launch(arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.ACCESS_MEDIA_LOCATION, Manifest.permission.POST_NOTIFICATIONS))
                     }) { Text("Allow") }
                 }

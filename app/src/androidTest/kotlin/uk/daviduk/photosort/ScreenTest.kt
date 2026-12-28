@@ -154,13 +154,16 @@ class ScreenTest {
             val middle = (0 until 400).map { shot.getPixel(shot.width / 20 * (it % 19 + 1), shot.height / 4 + it * shot.height / 1000) }
             assertTrue("the screen could be captured", middle.all { Color.red(it) + Color.green(it) + Color.blue(it) < 12 })
         }
-        device.pressHome()
-        SystemClock.sleep(1500)
-        app.startActivity(app.packageManager.getLaunchIntentForPackage(app.packageName)!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        SystemClock.sleep(2500)
-        assertFalse("content showed without unlocking", device.hasObject(By.textContains("Private queue")))
-        unlock()
-        find("Private queue", 20_000)
+        // Coming straight back can beat Android to stopping the app, so try that as well.
+        for (away in listOf(1500L, 0L, 5000L)) {
+            device.pressHome()
+            SystemClock.sleep(away)
+            app.startActivity(app.packageManager.getLaunchIntentForPackage(app.packageName)!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            SystemClock.sleep(2500)
+            assertFalse("content showed without unlocking after $away ms away", device.hasObject(By.textContains("Private queue")))
+            unlock()
+            find("Private queue", 20_000)
+        }
     }
 
     private fun unlock() {
