@@ -179,9 +179,10 @@ class Sorter(private val db: Db, private val settings: Settings, places: () -> P
         val vectors = some.mapNotNull { db.vector(it.id) }
         val h = hints(some, vectors, db.namedPeople(), db.people().filter { it.name != null }.associate { it.id to it.name!! })
         val subject = subjects.ideas(vectors)
-        return (listOfNotNull(h.full, h.who) + subject +
-            listOfNotNull(h.where, listOfNotNull(h.where, h.whenText).takeIf { it.size == 2 }?.joinToString(", "), h.whenText))
-            .distinct().filter { MovePlanner.folderNameProblem(it) == null }.take(6)
+        // The place and month are known, so they come before the less likely subjects.
+        val whereWhen = listOfNotNull(h.where, h.whenText).takeIf { it.size == 2 }?.joinToString(", ")
+        return (listOfNotNull(h.full, h.who, subject.firstOrNull(), h.where, whereWhen, h.whenText) + subject.drop(1))
+            .distinct().filter { MovePlanner.folderNameProblem(it) == null }.take(7)
     }
 
     /** [candidates] in order of likeness to [group], most alike first. */

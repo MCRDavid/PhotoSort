@@ -20,6 +20,11 @@ explicit check catches explicit photos (only harmless samples are used here).
 ## Log
 
 ### 28 December 2026
+- First report from a real phone: a scan estimated 900 minutes. The time per photo and number of
+  photos are not known yet. Stopping a scan now still gives suggestions for the photos done, and
+  a long scan keeps the phone awake past 12 hours.
+- Emulator: installing PhotoSort through Android's prompt passed. Name ideas now put the known
+  place and month before less likely subjects.
 - The Updater can now install PhotoSort when it is missing, as well as update both apps. It uses
   Shizuku when that is running, otherwise Android's own install prompt. This needs the "install
   unknown apps" permission (REQUEST_INSTALL_PACKAGES), in the Updater only. New emulator test:

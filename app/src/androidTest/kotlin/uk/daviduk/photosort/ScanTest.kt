@@ -68,6 +68,22 @@ class ScanTest {
         }
     }
 
+    @Test fun stoppingEarlyStillGivesSuggestionsAndTheNextScanCarriesOn() {
+        val inbox = dir("Inbox")
+        repeat(5) { TestFiles.make("coffee", it, File(inbox, "coffee$it.jpg")) }
+        val inboxId = db.folderId(inbox.path)
+        db.setRole(inboxId, Role.SORT)
+        var done = 0
+        scanner.scan({ Engines(app.models, db) }, { done >= 3 }) { done = it.done }
+        val seen = db.photosIn(inboxId).filter { it.explicit != null }
+        assertEquals(3, seen.size)
+        assertTrue("$seen", seen.all { it.queue == Queue.GROUPED })
+        var total = 0
+        scanner.scan({ Engines(app.models, db) }, { false }) { total = it.total }
+        assertEquals("only the rest should be read", 2, total)
+        assertTrue(db.photosIn(inboxId).all { it.explicit != null })
+    }
+
     @Test fun scanSuggestsGroupsAndProtectsPrivatePhotos() {
         repeat(4) {
             TestFiles.make("cat", it, File(dir("Cats"), "cat$it.jpg"))

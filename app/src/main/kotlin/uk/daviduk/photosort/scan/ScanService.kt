@@ -41,7 +41,9 @@ class ScanService : Service() {
         app.scanMessage.value = null
         app.scope.launch(app.work) {
             val lock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "PhotoSort:scan")
-            lock.acquire(12 * 3600_000L)
+            // Renewed as photos are done, so a very long scan is not cut short but a stuck one lets go.
+            lock.setReferenceCounted(false)
+            lock.acquire(LOCK_FOR)
             try {
                 var shown = 0L
                 Scanner(app.db, app.settings, app.sorter).scan(
@@ -53,10 +55,11 @@ class ScanService : Service() {
                     val now = System.currentTimeMillis()
                     if (now - shown > 1000) {
                         shown = now
+                        lock.acquire(LOCK_FOR)
                         getSystemService(NotificationManager::class.java).notify(1, notification(p))
                     }
                 }
-                app.scanMessage.value = if (cancelled) "Scan stopped. What was done so far is kept." else "Scan finished."
+                app.scanMessage.value = if (cancelled) "Scan stopped. The photos done so far are ready to review, and the next scan carries on from here." else "Scan finished."
             } catch (e: Throwable) {
                 app.scanMessage.value = "The scan stopped: ${e.message ?: e.javaClass.simpleName}"
             } finally {
@@ -91,6 +94,7 @@ class ScanService : Service() {
     companion object {
         private const val CHANNEL = "scan"
         private const val STOP = "stop"
+        private const val LOCK_FOR = 3600_000L
         fun start(context: Context) = context.startForegroundService(Intent(context, ScanService::class.java))
         fun stop(context: Context) = context.startService(Intent(context, ScanService::class.java).setAction(STOP))
     }

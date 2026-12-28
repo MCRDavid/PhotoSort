@@ -89,7 +89,7 @@ class Scanner(private val db: Db, private val settings: Settings, private val so
                 if (timing.photos > 0) db.setSetting("timing", timing.describe(engines.similarityOn))
             }
         }
-        if (cancelled()) return
+        // After a stop too, so the photos done so far can be reviewed. The next scan carries on from there.
         report(ScanProgress("Grouping faces", done, total, timing))
         sorter.regroupPeople()
         report(ScanProgress("Working out suggestions", done, total, timing))

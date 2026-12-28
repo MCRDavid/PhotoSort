@@ -216,7 +216,7 @@ private fun ScanPanel(
         } else LinearProgressIndicator(Modifier.fillMaxWidth())
         if (scan.timing.photos > 0) {
             val left = (scan.total - scan.done) * scan.timing.average / 60_000
-            Quiet("Last photo ${scan.timing.last} ms, average ${scan.timing.average} ms" + if (left > 0) ", about ${count(left.toInt(), "minute")} left" else "")
+            Quiet("Last photo ${scan.timing.last} ms, average ${scan.timing.average} ms" + if (left > 0) ", about ${if (left < 120) count(left.toInt(), "minute") else count((left / 60).toInt(), "hour")} left" else "")
         }
         OutlinedButton({ ScanService.stop(context) }) { Text("Stop") }
     } else {
