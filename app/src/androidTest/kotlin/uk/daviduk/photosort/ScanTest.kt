@@ -13,6 +13,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import uk.daviduk.photosort.core.Places
+import uk.daviduk.photosort.core.Subjects
 import uk.daviduk.photosort.core.Vectors
 import uk.daviduk.photosort.data.Db
 import uk.daviduk.photosort.data.Queue
@@ -39,7 +40,7 @@ class ScanTest {
         TestFiles.installModels()
         db = Db(app, "photosort-test.db")
         val settings = Settings(db)
-        sorter = Sorter(db, settings) { Places.load(app.assets.open("places.bin")) }
+        sorter = Sorter(db, settings, { Places.load(app.assets.open("places.bin")) }, { Subjects.load(app.assets.open("subjects.bin")) })
         scanner = Scanner(db, settings, sorter)
     }
 
@@ -103,7 +104,11 @@ class ScanTest {
         val coffee = (0..2).map { find("coffee$it.jpg") }
         assertEquals(1, coffee.map { it.groupId }.distinct().size)
         val group = db.groups().single { it.id == coffee[0].groupId }
-        assertEquals("Berlin, March 2025", group.name)
+        assertEquals("Coffee, Berlin, March 2025", group.name)
+        val ideas = sorter.nameIdeas(coffee)
+        assertTrue("$ideas", ideas.containsAll(listOf("Coffee, Berlin, March 2025", "Coffee", "Berlin", "March 2025")))
+        assertTrue("${sorter.nameIdeas(listOf(cat))}", "Cats" in sorter.nameIdeas(listOf(cat)))
+        assertTrue("private photos are never named", sorter.nameIdeas(listOf(secret)).isEmpty())
         assertEquals("Could not be read", find("broken.jpg").problem)
 
         // Nothing changed, so a second scan has nothing to do.

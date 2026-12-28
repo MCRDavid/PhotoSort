@@ -9,6 +9,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import uk.daviduk.photosort.core.Places
+import uk.daviduk.photosort.core.Subjects
 import uk.daviduk.photosort.data.Db
 import uk.daviduk.photosort.data.Settings
 import uk.daviduk.photosort.engine.ModelStore
@@ -22,7 +23,7 @@ class PhotoSortApp : Application() {
     val settings by lazy { Settings(db) }
     val models by lazy { ModelStore(this) }
     val updater by lazy { UpdaterLink(this) }
-    val sorter by lazy { Sorter(db, settings) { Places.load(assets.open("places.bin")) } }
+    val sorter by lazy { Sorter(db, settings, { Places.load(assets.open("places.bin")) }, { Subjects.load(assets.open("subjects.bin")) }) }
     val mover by lazy {
         // Tells the phone's gallery about the new location.
         Mover(db) { paths -> MediaScannerConnection.scanFile(this, paths.toTypedArray(), null, null) }

@@ -280,6 +280,22 @@ class Db(context: Context, name: String? = "photosort.db") : SQLiteOpenHelper(co
         return id
     }
 
+    /** The user put these together, so any folder picked before no longer applies. */
+    fun putInGroup(ids: Collection<Long>, groupId: Long) = inTransaction {
+        ids.forEach {
+            run("UPDATE photo SET group_id=?,chosen=NULL,review='OPEN',no_group=0,queue=CASE queue WHEN 'PRIVATE' THEN queue ELSE 'GROUPED' END WHERE id=?", groupId, it)
+        }
+        run("UPDATE grp SET edited=1 WHERE id=?", groupId)
+        run("DELETE FROM grp WHERE id<>? AND id NOT IN (SELECT group_id FROM photo WHERE group_id IS NOT NULL)", groupId)
+    }
+
+    /** Takes photos out of their group and keeps them out of automatic ones. */
+    fun takeOutOfGroup(ids: Collection<Long>) = inTransaction {
+        ids.forEach {
+            run("UPDATE photo SET group_id=NULL,no_group=1,queue=CASE queue WHEN 'GROUPED' THEN 'UNMATCHED' ELSE queue END WHERE id=?", it)
+        }
+    }
+
     fun renameGroup(id: Long, name: String) = run("UPDATE grp SET name=?,edited=1 WHERE id=?", name, id)
     fun mergeGroups(from: Long, into: Long) = inTransaction {
         run("UPDATE photo SET group_id=? WHERE group_id=?", into, from)
@@ -339,8 +355,14 @@ class Db(context: Context, name: String? = "photosort.db") : SQLiteOpenHelper(co
     fun setFacePerson(faceId: Long, personId: Long?) = run("UPDATE face SET person_id=? WHERE id=?", personId, faceId)
     fun removeEmptyPeople() = run("DELETE FROM person WHERE name IS NULL AND id NOT IN (SELECT person_id FROM face WHERE person_id IS NOT NULL)")
 
-    fun addFaceRule(face: Face, personId: Long, include: Boolean) =
+    /** The latest decision about a face replaces any earlier one for the same person. */
+    fun addFaceRule(face: Face, personId: Long, include: Boolean) = inTransaction {
+        run(
+            "DELETE FROM face_rule WHERE photo_id=? AND person_id=? AND abs(l-?)<0.01 AND abs(t-?)<0.01 AND abs(r-?)<0.01 AND abs(b-?)<0.01",
+            face.photoId, personId, face.left, face.top, face.right, face.bottom,
+        )
         run("INSERT INTO face_rule VALUES(?,?,?,?,?,?,?)", face.photoId, face.left, face.top, face.right, face.bottom, personId, if (include) 1 else 0)
+    }
 
     class FaceRule(val photoId: Long, val l: Float, val t: Float, val r: Float, val b: Float, val personId: Long, val include: Boolean)
     fun faceRules(): List<FaceRule> = query("SELECT photo_id,l,t,r,b,person_id,include FROM face_rule") {

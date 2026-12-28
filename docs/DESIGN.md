@@ -44,6 +44,17 @@ certificate is compromised.
    reflects how well it does on your folders. Corrections are used as extra examples.
 6. No strong match: grouped by similarity into proposed new groups.
 
+## Names and groups
+
+Suggested names use what most of the photos share: a person you named, or a subject; then
+the place and month. Subjects ("Beach", "Receipts") come from a fixed list in
+`scripts/subjects.txt`. A computer turned each one into a vector with SigLIP 2's text half, and
+only those vectors are in the app. A name is used by itself only when it clearly fits;
+otherwise it is just offered as an idea. Private photos never get name ideas.
+
+Groups you make, rename, merge or change are kept as they are by later scans. Merged people
+are pinned together. The latest decision about a face replaces earlier ones.
+
 ## Moves
 
 A move is a rename on the same storage, so the bytes, dates and EXIF do not change. Each

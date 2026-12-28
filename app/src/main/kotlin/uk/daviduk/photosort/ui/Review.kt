@@ -117,7 +117,7 @@ fun ReviewScreen(app: PhotoSortApp, isPrivate: Boolean, open: (String) -> Unit, 
     }
 
     picking?.let { photos ->
-        FolderPicker(app, if (photos.size == 1) "Choose a folder" else "Choose a folder for ${count(photos.size, "photo")}", isPrivate, onDismiss = { picking = null }) { change(photos, it) }
+        FolderPicker(app, if (photos.size == 1) "Choose a folder" else "Choose a folder for ${count(photos.size, "photo")}", isPrivate, photos, onDismiss = { picking = null }) { change(photos, it) }
     }
     if (confirming) data?.let { d ->
         val lines = d.approved.groupBy { it.target }.entries.joinToString("\n") { (id, p) ->

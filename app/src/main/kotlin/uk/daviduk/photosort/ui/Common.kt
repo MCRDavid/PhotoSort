@@ -9,6 +9,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -30,6 +32,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -198,32 +201,55 @@ fun Confirm(title: String, text: String, action: String, onDismiss: () -> Unit, 
 )
 
 @Composable
-fun NameDialog(title: String, start: String, label: String, action: String, problem: (String) -> String?, onDismiss: () -> Unit, onDone: (String) -> Unit) {
+fun NameDialog(
+    title: String, start: String, label: String, action: String, problem: (String) -> String?,
+    onDismiss: () -> Unit, ideas: List<String> = emptyList(), onDone: (String) -> Unit,
+) {
     var text by remember { mutableStateOf(start) }
     val wrong = problem(text)
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            OutlinedTextField(
-                text, { text = it }, label = { Text(label) }, singleLine = true,
-                isError = text.isNotEmpty() && wrong != null,
-                supportingText = { if (text.isNotEmpty() && wrong != null) Text(wrong) },
-            )
+            Column {
+                OutlinedTextField(
+                    text, { text = it }, label = { Text(label) }, singleLine = true,
+                    isError = text.isNotEmpty() && wrong != null,
+                    supportingText = { if (text.isNotEmpty() && wrong != null) Text(wrong) },
+                )
+                Ideas(ideas.filter { it != text }) { text = it }
+            }
         },
         confirmButton = { Button({ onDismiss(); onDone(text) }, enabled = wrong == null) { Text(action) } },
         dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
     )
 }
 
-/** Picks an existing folder or names a new one. */
+/** Suggested names to tap. Shows nothing when there are none. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun Ideas(ideas: List<String>, title: String = "Ideas from these photos", onPick: (String) -> Unit) {
+    if (ideas.isEmpty()) return
+    Quiet(title)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { ideas.forEach { SuggestionChip({ onPick(it) }, { Text(it) }) } }
+}
+
+/** Name suggestions for [photos], worked out off the main thread. */
+@Composable
+fun nameIdeas(app: PhotoSortApp, photos: List<Photo>): List<String> {
+    val ideas by produceState(emptyList<String>(), photos) { value = withContext(Dispatchers.IO) { app.sorter.nameIdeas(photos) } }
+    return ideas
+}
+
+/** Picks an existing folder or names a new one. [photos] are what the folder is for. */
 @Composable
 fun FolderPicker(
-    app: PhotoSortApp, title: String, privateOnly: Boolean, suggestedName: String = "",
+    app: PhotoSortApp, title: String, privateOnly: Boolean, photos: List<Photo> = emptyList(), suggestedName: String = "",
     except: String? = null, onDismiss: () -> Unit, onPick: (Folder) -> Unit,
 ) {
     var search by remember { mutableStateOf("") }
-    var naming by remember { mutableStateOf(false) }
+    var naming by remember { mutableStateOf<String?>(null) }
+    val ideas = (listOf(suggestedName) + nameIdeas(app, photos)).filter { it.isNotEmpty() }.distinct()
     var makePrivate by remember { mutableStateOf(privateOnly) }
     val folders by load(app) { a ->
         val known = a.db.folders()
@@ -233,11 +259,11 @@ fun FolderPicker(
             .filter { it.path != except && (!privateOnly || it.role == Role.PRIVATE) }
             .sortedWith(compareBy({ it.role == Role.NONE || it.role == Role.SORT }, { it.name.lowercase() }))
     }
-    if (naming) {
+    naming?.let { start ->
         val parent = app.settings.newFolderParent?.ifEmpty { null } ?: File(Folders.root, "Pictures").path
         NameDialog(
-            "New folder in ${File(parent).name}", suggestedName, "Folder name", "Use this folder",
-            { n -> MovePlanner.folderNameProblem(n) }, { naming = false },
+            "New folder in ${File(parent).name}", start, "Folder name", "Use this folder",
+            { n -> MovePlanner.folderNameProblem(n) }, { naming = null }, ideas,
         ) { onDismiss(); onPick(app.actions.newFolder(parent, it, makePrivate)) }
         return
     }
@@ -250,9 +276,10 @@ fun FolderPicker(
                 if (!privateOnly) Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(makePrivate, { makePrivate = it }); Text("Make a new folder private")
                 }
-                TextButton({ naming = true }) { Text(if (makePrivate) "New private folder" else "New folder") }
+                Ideas(ideas, "New folder ideas") { naming = it }
+                TextButton({ naming = "" }) { Text(if (makePrivate) "New private folder" else "New folder") }
                 val list = folders
-                if (list == null) Quiet("Loading folders") else LazyColumn(Modifier.heightIn(max = 340.dp)) {
+                if (list == null) Quiet("Loading folders") else LazyColumn(Modifier.heightIn(max = 280.dp)) {
                     items(list.filter { it.path.contains(search, ignoreCase = true) }, key = { it.path }) { f ->
                         Column(
                             Modifier.fillMaxWidth().clickable {

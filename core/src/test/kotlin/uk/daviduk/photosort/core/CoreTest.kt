@@ -100,6 +100,18 @@ class CoreTest {
         assertNull(places.nearest(0.0, 0.0)); assertNull(places.nearest(45.0, -40.0)); assertNull(places.nearest(999.0, 1.0))
     }
 
+    // Names
+
+    @Test fun namesSubjectsOnlyWhenClear() {
+        val subjects = Subjects.load(File("../app/src/main/assets/subjects.bin").inputStream())
+        assertTrue(subjects.size > 150)
+        val lines = File("../scripts/subjects.txt").readLines().filter { it.isNotBlank() && !it.startsWith("#") }
+        assertEquals("run scripts/build-subjects.py", lines.size, subjects.size)
+        for (l in lines) assertNull(l, MovePlanner.folderNameProblem(l.substringBefore(" | ")))
+        val nothing = List(5) { Vectors.normalise(noise(768)) }
+        assertNull(subjects.clear(nothing)); assertNull(subjects.clear(emptyList())); assertTrue(subjects.ideas(emptyList()).isEmpty())
+    }
+
     // Grouping
 
     @Test fun groupsBySubject() {

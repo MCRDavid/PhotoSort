@@ -11,13 +11,21 @@ Newest first. Read this and [docs/DESIGN.md](docs/DESIGN.md) before starting wor
 | Stage 2: review and corrections | Built, passes on the emulator |
 | Stage 3: approved moves and undo | Built, passes on the emulator |
 | PhotoSort Updater: models | Built, passes on the emulator |
-| PhotoSort Updater: app updates | Built, needs signing key and a phone to test |
+| PhotoSort Updater: app updates | Built, signing key set, needs a phone to test |
 | Workflows: build, emulator, release | Build and emulator run; release not tried |
 
 Not tested anywhere yet: the phone's GPU, real speed, Shizuku installs, and whether the
 explicit check catches explicit photos (only harmless samples are used here).
 
 ## Log
+
+### 28 December 2026
+- The signing key is set up. Both test APKs for pull request 4 were published and checked.
+- Added, by request: name ideas for groups and folders (also from what the photos show), making
+  your own groups, adding photos most alike first, moving or taking out photos, merging several
+  groups, merging any people (most alike first), and grouping a person's photos.
+- Subject names checked on 240 public photos: 9 of 10 subjects got a fitting best guess (parachutes
+  came out as balloons), and mixed groups scored too low to be named.
 
 ### 27 December 2026 (later)
 - Both apps compile. Adding INTERNET, or ONNX Runtime 1.29.0, to PhotoSort fails the build as intended.

@@ -69,7 +69,8 @@ fun PhotoSortScreens(app: PhotoSortApp, resumes: Int) {
         "review" -> ReviewScreen(app, isPrivate = false, open, back)
         "private" -> ReviewScreen(app, isPrivate = true, open, back)
         "groups" -> GroupsScreen(app, open, back)
-        "group" -> GroupScreen(app, id, back)
+        "group" -> GroupScreen(app, id, open, back)
+        "pick" -> PickScreen(app, id, back)
         "people" -> PeopleScreen(app, open, back)
         "person" -> PersonScreen(app, id, back)
         "moves" -> MovesScreen(app, back)
@@ -165,7 +166,7 @@ fun HomeScreen(app: PhotoSortApp, resumes: Int, open: (String) -> Unit) {
             item { ScanPanel(app, files && missing?.isEmpty() == true, scan, message, counts, open) }
             counts?.let { c ->
                 item { Entry("Review suggestions", if (c.suggested == 0) "Nothing waiting" else "${count(c.suggested, "photo")} with a suggested folder", c.approved.takeIf { it > 0 }?.let { "$it approved and ready to move" }) { open("review") } }
-                item { Entry("New groups", if (c.groups == 0) "No proposed groups" else "${count(c.groups, "group")}, ${count(c.grouped, "photo")}", c.unmatched.takeIf { it > 0 }?.let { "${count(it, "photo")} with no match" }) { open("groups") } }
+                item { Entry("Groups", if (c.groups == 0) "No proposed groups" else "${count(c.groups, "group")}, ${count(c.grouped, "photo")}", c.unmatched.takeIf { it > 0 }?.let { "${count(it, "photo")} with no match" }) { open("groups") } }
                 item { Entry("Private queue", if (c.private == 0) "Nothing waiting" else "${count(c.private, "photo")} to review", "Blurred until you choose to look") { open("private") } }
                 item { Entry("People", if (c.people == 0) "Faces appear here after a scan" else count(c.people, "person", "people"), null) { open("people") } }
                 item { Entry("Folders", "Sorting from ${c.sortFolders}, learning from ${c.learnFolders}", null) { open("folders") } }

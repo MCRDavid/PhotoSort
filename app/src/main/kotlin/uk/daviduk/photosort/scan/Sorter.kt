@@ -11,9 +11,12 @@ import uk.daviduk.photosort.core.FolderMatcher
 import uk.daviduk.photosort.core.Match
 import uk.daviduk.photosort.core.PhotoClusterer
 import uk.daviduk.photosort.core.PhotoFacts
+import uk.daviduk.photosort.core.MovePlanner
 import uk.daviduk.photosort.core.Places
 import uk.daviduk.photosort.core.Rejection
 import uk.daviduk.photosort.core.SelfTest
+import uk.daviduk.photosort.core.Subjects
+import uk.daviduk.photosort.core.Vectors
 import uk.daviduk.photosort.data.Db
 import uk.daviduk.photosort.data.Photo
 import uk.daviduk.photosort.data.Queue
@@ -22,8 +25,9 @@ import uk.daviduk.photosort.data.Role
 import uk.daviduk.photosort.data.Settings
 
 /** Turns stored model results into suggestions and proposed groups. Uses no models itself. */
-class Sorter(private val db: Db, private val settings: Settings, places: () -> Places) {
+class Sorter(private val db: Db, private val settings: Settings, places: () -> Places, subjects: () -> Subjects) {
     private val places by lazy(places)
+    private val subjects by lazy(subjects)
 
     private class Known(val matcher: FolderMatcher, val vectors: Map<Long, FloatArray>)
 
@@ -137,24 +141,66 @@ class Sorter(private val db: Db, private val settings: Settings, places: () -> P
         val ordered = photos.sortedWith(compareBy({ it.takenAt ?: Long.MAX_VALUE }, { it.path }))
         val clusters = PhotoClusterer.cluster(ordered.map { vectors.getValue(it.id) }, settings.groupSimilarity)
         var number = 1
+        val used = db.groups().map { it.name }.toHashSet()
         for (c in clusters.filter { it.size >= MIN_GROUP }) {
             val members = c.map { ordered[it] }
-            val name = if (isPrivate) "Private group $number" else suggestName(members, people, names) ?: "New group $number"
+            val name = if (isPrivate) "Private group $number" else hints(members, members.map { vectors.getValue(it.id) }, people, names).full ?: "New group $number"
             number++
-            db.addGroup(name, isPrivate, edited = false, members.map { it.id })
+            db.addGroup(unusedName(name, used), isPrivate, edited = false, members.map { it.id })
             if (!isPrivate) members.forEach { db.saveSuggestion(it.id, Queue.GROUPED, null, 0f, "") }
         }
     }
 
-    /** People, place and month, when most of the group shares them. */
-    private fun suggestName(photos: List<Photo>, people: Map<Long, Set<Long>>, names: Map<Long, String>): String? {
+    private fun unusedName(name: String, used: MutableSet<String>): String {
+        var n = 1
+        while (true) { val s = if (n == 1) name else "$name ($n)"; if (used.add(s)) return s; n++ }
+    }
+
+    /** What most of the photos share: a person or subject, a place and a month. */
+    private class Hints(val who: String?, val what: String?, val where: String?, val whenText: String?) {
+        val full = listOfNotNull(who ?: what, where, whenText).takeIf { it.isNotEmpty() }?.joinToString(", ")
+    }
+
+    private fun hints(photos: List<Photo>, vectors: List<FloatArray>, people: Map<Long, Set<Long>>, names: Map<Long, String>): Hints {
         val most = photos.size * 0.6
         val who = photos.flatMap { people[it.id].orEmpty() }.groupingBy { it }.eachCount()
             .filter { it.value >= most }.keys.mapNotNull(names::get).sorted().take(2).joinToString(" and ").ifEmpty { null }
         val where = photos.mapNotNull(::placeName).groupingBy { it }.eachCount().maxByOrNull { it.value }?.takeIf { it.value >= most }?.key?.substringBefore(',')
         val dates = photos.mapNotNull { it.takenAt }.sorted()
-        val whenText = if (dates.size >= most && dates.last() - dates.first() < 32L * 86_400_000) month(dates[dates.size / 2]) else null
-        return listOfNotNull(who, where, whenText).takeIf { it.isNotEmpty() }?.joinToString(", ")
+        val whenText = if (dates.isNotEmpty() && dates.size >= most && dates.last() - dates.first() < 32L * 86_400_000) month(dates[dates.size / 2]) else null
+        return Hints(who, subjects.clear(vectors), where, whenText)
+    }
+
+    /** Names to offer for a group or folder, best first. None for private photos. */
+    fun nameIdeas(photos: List<Photo>): List<String> {
+        if (photos.isEmpty() || photos.any { it.queue == Queue.PRIVATE }) return emptyList()
+        // A sample is enough to name a large set, and keeps this quick.
+        val some = if (photos.size <= 60) photos else List(60) { photos[it * photos.size / 60] }
+        val vectors = some.mapNotNull { db.vector(it.id) }
+        val h = hints(some, vectors, db.namedPeople(), db.people().filter { it.name != null }.associate { it.id to it.name!! })
+        val subject = subjects.ideas(vectors)
+        return (listOfNotNull(h.full, h.who) + subject +
+            listOfNotNull(h.where, listOfNotNull(h.where, h.whenText).takeIf { it.size == 2 }?.joinToString(", "), h.whenText))
+            .distinct().filter { MovePlanner.folderNameProblem(it) == null }.take(6)
+    }
+
+    /** [candidates] in order of likeness to [group], most alike first. */
+    fun byLikeness(candidates: List<Photo>, group: List<Photo>): List<Photo> {
+        val inGroup = group.mapNotNull { db.vector(it.id) }
+        if (inGroup.isEmpty()) return candidates
+        val centre = FloatArray(inGroup[0].size)
+        inGroup.forEach { Vectors.addTo(centre, it) }
+        val vectors = candidates.map { it.folderId }.distinct().flatMap(db::vectors).toMap()
+        return candidates.sortedByDescending { p -> vectors[p.id]?.let { Vectors.dot(it, centre) } ?: -Float.MAX_VALUE }
+    }
+
+    /** Other people in order of how alike their faces are to [personId]'s. */
+    fun peopleByLikeness(personId: Long): List<Pair<Long, Float>> {
+        val centres = db.faces().filter { it.personId != null }.groupBy { it.personId!! }.mapValues { (_, f) ->
+            FloatArray(f[0].vector.size).also { c -> f.forEach { Vectors.addTo(c, it.vector) } }.let(Vectors::normalise)
+        }
+        val mine = centres[personId] ?: return emptyList()
+        return centres.filterKeys { it != personId }.map { it.key to Vectors.dot(it.value, mine) }.sortedByDescending { it.second }
     }
 
     private fun month(time: Long) = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.UK).format(Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault()))

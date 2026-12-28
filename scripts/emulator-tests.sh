@@ -31,6 +31,7 @@ run() {
   if grep -q "^OK (" "$out/$(echo "$1" | tr '#' '-').txt"; then echo "PASS $1"; else echo "::error::FAILED $1"; fail=1; fi
 }
 run MoverTest 180
+run GroupsTest 120
 run ScreenTest#step1_updaterDownloadsModelsAndPhotoSortTakesThem 600
 run ScanTest 420
 run ScreenTest#step2_scanReviewMoveUndo 420

@@ -1,0 +1,164 @@
+# Subjects PhotoSort can suggest as names. "Folder name | what the text model is asked".
+# After a change, run scripts/build-subjects.py and commit the new asset.
+Cats | a cat
+Dogs | a dog
+Horses | a horse
+Birds | a bird
+Fish and aquariums | fish in an aquarium
+Insects | an insect close up
+Farm animals | cows, sheep or pigs on a farm
+Wild animals | a wild animal
+Rabbits and small pets | a pet rabbit, hamster or guinea pig
+Reptiles | a snake, lizard or tortoise
+Zoo | animals at a zoo
+Babies | a baby
+Children | children playing
+Portraits | a portrait of a person
+Selfies | a selfie
+Group photos | a group of people posing together
+Families | a family photo
+Crowds | a large crowd of people
+Weddings | a wedding
+Birthdays | a birthday party with a birthday cake
+Christmas | a Christmas tree and Christmas decorations
+Halloween | Halloween costumes and pumpkins
+Parties | people at a party
+Graduations | a graduation ceremony
+Concerts | a concert with a stage and lights
+Theatre | a theatre stage show
+Fireworks | fireworks in the night sky
+Festivals | an outdoor festival
+Coffee | a cup of coffee
+Tea | a cup of tea
+Drinks | a glass of beer, wine or a cocktail
+Food | a plate of food
+Cakes and baking | cakes, bread or home baking
+Cooking | someone cooking in a kitchen
+Restaurants | inside a restaurant
+Fruit and vegetables | fresh fruit and vegetables
+Barbecues | a barbecue with grilled meat
+Recipes | a printed recipe
+Beach | a beach
+Sea | the sea and waves
+Lakes and rivers | a lake or river
+Waterfalls | a waterfall
+Mountains | mountains
+Countryside | green fields in the countryside
+Woodland | trees in a forest
+Snow | a snowy landscape
+Desert | a desert
+Sunsets | a sunset
+Sky and clouds | clouds in the sky
+Night sky | stars or the moon in the night sky
+City streets | a city street
+Skylines | a city skyline
+Night lights | a city at night
+Buildings | a building
+Houses | the outside of a house
+Churches | a church or cathedral
+Castles | a castle
+Bridges | a bridge
+Monuments and statues | a statue or monument
+Museums and art | paintings in an art gallery
+Graffiti | graffiti or street art
+Markets and shops | a market or a shop
+Hotels | a hotel room
+Swimming pools | a swimming pool
+Theme parks | a roller coaster at a theme park
+Playgrounds | a children's playground
+Parks | a park with grass and paths
+Gardens | a garden
+Flowers | flowers
+House plants | a potted house plant
+Autumn leaves | autumn leaves
+Mushrooms | mushrooms growing
+Rainbows | a rainbow
+Cars | a car
+Motorcycles | a motorcycle
+Bicycles | a bicycle
+Buses and lorries | a bus or a lorry
+Trains | a train
+Aeroplanes | an aeroplane
+Airports | inside an airport
+Boats | a boat
+Car interiors | a car dashboard and steering wheel
+Number plates | a close up of a car number plate
+Roads | an empty road
+Car parks | a car park
+Petrol stations | a petrol station fuel pump
+Football | a football match
+Sports | people playing sport
+Gym | a gym with exercise equipment
+Running | people running a race
+Cycling | people cycling
+Swimming | people swimming
+Skiing | people skiing
+Hiking | people hiking
+Camping | a tent at a campsite
+Fishing | someone fishing
+Golf | a golf course
+Screenshots | a screenshot of a phone app
+Chat screenshots | a screenshot of a chat conversation
+Maps | a map
+Web pages | a screenshot of a website
+Social media posts | a screenshot of a social media post
+Games | a screenshot of a video game
+Memes | a meme with a caption
+Charts and graphs | a chart or graph
+Documents | a photo of a printed document
+Letters | a photo of a printed letter
+Receipts | a shop receipt
+Tickets | a ticket with a barcode
+QR codes and barcodes | a QR code
+Handwritten notes | handwritten notes on paper
+Whiteboards | writing on a whiteboard
+Books | a book
+Menus | a restaurant menu
+Signs | a sign with words
+Labels and packaging | a product label
+Parcels | a cardboard delivery box
+Business cards | a business card
+Drawings | a drawing
+Cartoons | a cartoon
+Children's artwork | a child's drawing
+Crafts | handmade crafts
+Knitting and sewing | knitting or sewing
+Woodwork | woodworking
+Lego and models | Lego or model kits
+Toys | toys
+Computers | a computer or laptop
+Phones | a mobile phone
+Electronics | a circuit board and wires
+Cables and sockets | cables and electrical sockets
+Computer screens | a photo of a computer screen
+Televisions | a television
+Cameras | a camera
+Music equipment | a guitar, piano or other musical instrument
+Tools | hand tools
+Machinery | industrial machinery
+Building work | a construction site
+Decorating | decorating or painting a room
+Boilers and plumbing | a boiler or water pipes
+Meters | an electricity or gas meter with a reading
+Kitchens | a kitchen
+Bathrooms | a bathroom
+Bedrooms | a bedroom
+Living rooms | a living room
+Offices | an office desk
+Schools | a classroom
+Furniture | a piece of furniture
+Clothes | clothes
+Shoes | a pair of shoes
+Jewellery | jewellery
+Watches | a wrist watch
+Glasses | a pair of spectacles
+Hairstyles | a hairstyle from behind
+Tattoos | a tattoo
+Fancy dress | people in costumes
+Medicines | medicine packets
+Hospitals | a hospital room
+Money | banknotes and coins
+Keys | a set of keys
+Candles | lit candles
+Balloons | balloons
+Gifts | wrapped presents

@@ -93,17 +93,24 @@ class Actions(private val app: PhotoSortApp) {
     // Groups
 
     fun renameGroup(id: Long, name: String) { db.renameGroup(id, name.trim()); app.changed() }
-    fun mergeGroups(from: Long, into: Long) { db.mergeGroups(from, into); app.changed() }
-    fun rejectGroup(id: Long) { db.rejectGroup(id); app.changed() }
-
-    /** Takes [photos] out of their group into a new one. */
-    fun splitOut(groupId: Long, photos: List<Photo>, isPrivate: Boolean) {
+    /** Joins [ids] into the first one, which takes [name]. */
+    fun mergeGroups(ids: List<Long>, name: String) {
         db.inTransaction {
-            db.markGroupEdited(groupId)
-            db.addGroup("New group", isPrivate, edited = true, photos.map { it.id })
+            ids.drop(1).forEach { db.mergeGroups(it, ids.first()) }
+            db.renameGroup(ids.first(), name.trim())
         }
         app.changed()
     }
+    fun rejectGroup(id: Long) { db.rejectGroup(id); app.changed() }
+
+    /** A group the user made. Later scans keep it as it is. */
+    fun makeGroup(name: String, photos: List<Photo>, isPrivate: Boolean) {
+        db.inTransaction { db.putInGroup(photos.map { it.id }, db.addGroup(name.trim(), isPrivate, edited = true, emptyList())) }
+        refreshSoon()
+    }
+
+    fun addToGroup(groupId: Long, photos: List<Photo>) { db.putInGroup(photos.map { it.id }, groupId); refreshSoon() }
+    fun takeOutOfGroup(photos: List<Photo>) { db.takeOutOfGroup(photos.map { it.id }); refreshSoon() }
 
     /** Splits a group where its photos differ most. Returns how many parts it made. */
     fun autoSplit(groupId: Long): Int {
@@ -125,7 +132,15 @@ class Actions(private val app: PhotoSortApp) {
     // People
 
     fun namePerson(id: Long, name: String) { db.namePerson(id, name.trim().ifEmpty { null }); refreshSoon() }
-    fun mergePeople(from: Long, into: Long) { db.mergePeople(from, into); refreshSoon() }
+
+    /** Joins people into one: a named one if there is one, otherwise the one in most photos. */
+    fun mergePeople(ids: Collection<Long>) {
+        val people = db.people().filter { it.id in ids }.sortedWith(compareBy({ it.name == null }, { -it.faces }))
+        val keep = people.firstOrNull() ?: return
+        db.inTransaction { people.drop(1).forEach { db.mergePeople(it.id, keep.id) } }
+        refreshSoon()
+    }
+
     fun notThisPerson(faceId: Long) {
         val face = db.face(faceId) ?: return
         val person = face.personId ?: return
