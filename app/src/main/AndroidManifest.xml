@@ -34,6 +34,12 @@
         android:largeHeap="true"
         android:supportsRtl="true"
         android:theme="@style/Theme.PhotoSort">
+        <!-- Android only lets an app use the graphics chip for the models when it asks for these.
+             They are part of the phone, not of this app. -->
+        <uses-native-library android:name="libOpenCL.so" android:required="false" />
+        <uses-native-library android:name="libOpenCL-pixel.so" android:required="false" />
+        <uses-native-library android:name="libOpenCL-car.so" android:required="false" />
+
 
         <meta-data android:name="photosort.commit" android:value="${buildCommit}" />
         <meta-data android:name="photosort.source" android:value="${buildSource}" />

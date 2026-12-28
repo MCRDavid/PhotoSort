@@ -1,10 +1,16 @@
 package uk.daviduk.photosort.engine
 
 import android.graphics.Bitmap
+import android.os.SystemClock
 import com.google.ai.edge.litert.Accelerator
 import com.google.ai.edge.litert.CompiledModel
 import com.google.ai.edge.litert.TensorBuffer
 import java.io.File
+import java.util.concurrent.Callable
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import kotlin.math.abs
 import org.opencv.android.OpenCVLoader
 import org.opencv.android.Utils
 import org.opencv.core.CvType
@@ -19,7 +25,10 @@ import uk.daviduk.photosort.data.Db
 import uk.daviduk.photosort.data.Face
 
 /** One LiteRT model with one image in and one list of numbers out. */
-private class ImageModel(file: File, private val side: Int, accelerator: Accelerator) : AutoCloseable {
+private class ImageModel(
+    file: File, private val side: Int, accelerator: Accelerator,
+    precision: CompiledModel.GpuOptions.Precision = CompiledModel.GpuOptions.Precision.DEFAULT,
+) : AutoCloseable {
     private val model: CompiledModel
     private val input: List<TensorBuffer>
     private val output: List<TensorBuffer>
@@ -29,6 +38,7 @@ private class ImageModel(file: File, private val side: Int, accelerator: Acceler
     init {
         val options = CompiledModel.Options(accelerator)
         if (accelerator == Accelerator.CPU) options.cpuOptions = CompiledModel.CpuOptions(THREADS)
+        else options.gpuOptions = CompiledModel.GpuOptions(precision = precision)
         model = CompiledModel.create(file.path, options)
         input = model.createInputBuffers()
         output = model.createOutputBuffers()
@@ -82,77 +92,167 @@ private class ImageModel(file: File, private val side: Int, accelerator: Acceler
 }
 
 /**
+ * A model that uses the graphics chip when that is safe. Some phones run a model there without
+ * an error but get the numbers wrong, so the processor marks its work: on test pictures, on the
+ * first real photos of every scan, on one in [EVERY] after that, and whenever [unsure] says so.
+ * One wrong answer and the processor does the rest.
+ */
+private class FastModel(
+    private val file: File, private val side: Int, private val name: String, private val db: Db,
+    private val graphics: ExecutorService,
+    private val mean: FloatArray, private val std: FloatArray,
+    private val same: (FloatArray, FloatArray) -> Boolean,
+    private val unsure: (FloatArray) -> Boolean = { false },
+) : AutoCloseable {
+    private val cpu = lazy { ImageModel(file, side, Accelerator.CPU) }
+    private var gpu: ImageModel? = null
+    private var runs = 0
+    private val key = "gpu_$name"
+    val on get() = if (gpu != null) "GPU" else "CPU"
+
+    init { start() }
+
+    private fun slow(photo: Bitmap) = cpu.value.run(photo, mean, std)
+
+    /** Everything for the graphics chip happens on one thread, which some drivers insist on. */
+    private fun <T> onGraphics(work: () -> T): T = try {
+        graphics.submit(Callable { work() }).get()
+    } catch (e: ExecutionException) {
+        throw e.cause ?: e
+    }
+
+    private fun start() {
+        val before = db.setting(key).orEmpty()
+        if (before == "no") return
+        // A try that never finished probably crashed the app. Give up after three.
+        val tries = before.removePrefix("try ").toIntOrNull() ?: 0
+        if (tries >= 3) return giveUp("it stopped the app")
+        db.setSetting(key, "try ${tries + 1}")
+        var problem = ""
+        for (precision in listOf(CompiledModel.GpuOptions.Precision.DEFAULT, CompiledModel.GpuOptions.Precision.FP32)) {
+            var model: ImageModel? = null
+            try {
+                model = onGraphics { ImageModel(file, side, Accelerator.GPU, precision) }
+                val loaded = model
+                if (PICTURES.all { n -> val p = testPicture(n); same(onGraphics { loaded.run(p, mean, std) }, slow(p)) }) {
+                    gpu = loaded
+                    return
+                }
+                problem = "it gave different answers"
+            } catch (e: Throwable) {
+                problem = "it could not run the model"
+            }
+            model?.let { m -> try { onGraphics { m.close() } } catch (_: Throwable) {} }
+        }
+        giveUp(problem)
+    }
+
+    private fun giveUp(why: String) {
+        db.setSetting(key, "no")
+        db.setSetting("${key}_why", why)
+        gpu?.let { m -> try { onGraphics { m.close() } } catch (_: Throwable) {} }
+        gpu = null
+    }
+
+    fun run(photo: Bitmap): FloatArray {
+        val fastModel = gpu ?: return slow(photo)
+        val fast = try {
+            onGraphics { fastModel.run(photo, mean, std) }
+        } catch (e: Throwable) {
+            giveUp("it stopped part way")
+            return slow(photo)
+        }
+        runs++
+        if (runs == FIRST) db.setSetting(key, "yes")
+        if (runs > FIRST && runs % EVERY != 0 && fast.all { it.isFinite() } && !unsure(fast)) return fast
+        val sure = slow(photo)
+        if (!same(fast, sure)) giveUp("it gave different answers")
+        return sure
+    }
+
+    override fun close() {
+        // A short scan that ended normally is not a crash.
+        if (gpu != null) db.setSetting(key, "yes")
+        gpu?.let { m -> try { onGraphics { m.close() } } catch (_: Throwable) {} }
+        if (cpu.isInitialized()) cpu.value.close()
+    }
+
+    companion object {
+        private const val FIRST = 10
+        private const val EVERY = 50
+        private val PICTURES = 1..3
+
+        private fun testPicture(n: Int): Bitmap {
+            val px = IntArray(448 * 448) { i ->
+                val x = i % 448 / 2; val y = i / 448 / 2
+                val c = if ((x / (28 * n) + y / 28) % 2 == 0) x else 255 - y
+                (0xFF shl 24) or (c shl 16) or ((y * n and 255) shl 8) or ((x * y / n) and 255)
+            }
+            return Bitmap.createBitmap(px, 448, 448, Bitmap.Config.ARGB_8888)
+        }
+    }
+}
+
+/**
  * All four models. Not thread safe: use from one thread and [close] when done.
  * Runs entirely on the phone.
  */
 class Engines(store: ModelStore, db: Db) : AutoCloseable {
-    private val explicit = ImageModel(store.file(ModelFiles.EXPLICIT), 448, Accelerator.CPU)
-    private val similarity: ImageModel
+    private val graphics = Executors.newSingleThreadExecutor()
+    private val helper = Executors.newSingleThreadExecutor()
+    private val explicit = FastModel(
+        store.file(ModelFiles.EXPLICIT), 448, "explicit", db, graphics, CLIP_MEAN, CLIP_STD,
+        same = { a, b -> a.size == b.size && a.indices.all { abs(a[it] - b[it]) <= 0.05f } },
+        // Only a clear yes or no is taken from the graphics chip.
+        unsure = { it.size != 4 || it[2] + it[3] in 0.05f..0.95f },
+    )
+    private val similarity = FastModel(
+        store.file(ModelFiles.SIMILARITY), 224, "similarity", db, graphics, HALF, HALF,
+        same = { a, b -> a.size == b.size && a.all { it.isFinite() } && Vectors.dot(Vectors.normalise(a.copyOf()), Vectors.normalise(b.copyOf())) >= 0.99f },
+    )
     /** "GPU" or "CPU", shown with the timings. */
-    val similarityOn: String
+    val explicitOn get() = explicit.on
+    val similarityOn get() = similarity.on
     private val finder: FaceDetectorYN
     private val matcher: FaceRecognizerSF
 
     init {
-        val file = store.file(ModelFiles.SIMILARITY)
-        val (model, name) = chooseSimilarity(file, db)
-        similarity = model
-        similarityOn = name
         check(OpenCVLoader.initLocal()) { "OpenCV did not load" }
         finder = FaceDetectorYN.create(store.file(ModelFiles.FACE_FIND).path, "", Size(320.0, 320.0), 0.8f, 0.3f, 200)
         matcher = FaceRecognizerSF.create(store.file(ModelFiles.FACE_MATCH).path, "")
     }
 
-    /**
-     * Uses the graphics chip only when it gives the same answer as the processor. Some
-     * phones run the model there without an error but get the numbers wrong.
-     */
-    private fun chooseSimilarity(file: File, db: Db): Pair<ImageModel, String> {
-        val key = "similarity_engine"
-        val known = db.setting(key)
-        // "trying" left over means the last attempt crashed the app, so do not try again.
-        if (known == "cpu" || known == "trying") return ImageModel(file, 224, Accelerator.CPU) to "CPU"
-        db.setSetting(key, "trying")
-        val gpu = try { ImageModel(file, 224, Accelerator.GPU) } catch (e: Throwable) { null }
-        if (gpu == null) {
-            db.setSetting(key, "cpu")
-            return ImageModel(file, 224, Accelerator.CPU) to "CPU"
-        }
-        if (known != "gpu") {
-            val test = testPicture()
-            val onGpu = try { embed(gpu, test) } catch (e: Throwable) { FloatArray(768) }
-            val cpu = ImageModel(file, 224, Accelerator.CPU)
-            if (Vectors.dot(onGpu, embed(cpu, test)) < 0.99f) {
-                gpu.close()
-                db.setSetting(key, "cpu")
-                return cpu to "CPU"
-            }
-            cpu.close()
-        }
-        db.setSetting(key, "gpu")
-        return gpu to "GPU"
-    }
+    class Answer(val explicit: Float, val vector: FloatArray, val explicitMs: Long, val similarityMs: Long)
 
-    private fun testPicture(): Bitmap {
-        val px = IntArray(224 * 224) { i ->
-            val x = i % 224; val y = i / 224
-            val c = if ((x / 28 + y / 28) % 2 == 0) x else 255 - y
-            (0xFF shl 24) or (c shl 16) or (y shl 8) or ((x * y) and 255)
+    /** The explicit check and similarity together, at the same time when they use different chips. */
+    fun look(photo: Bitmap): Answer {
+        fun timedEmbed(): Pair<FloatArray, Long> {
+            val t = SystemClock.elapsedRealtime()
+            return embed(photo) to SystemClock.elapsedRealtime() - t
         }
-        return Bitmap.createBitmap(px, 224, 224, Bitmap.Config.ARGB_8888)
+        val beside = if (explicitOn != similarityOn) helper.submit(Callable { timedEmbed() }) else null
+        val t = SystemClock.elapsedRealtime()
+        val score = try {
+            explicitScore(photo)
+        } catch (e: Throwable) {
+            // The photo must not be recycled while the other model still reads it.
+            try { beside?.get() } catch (_: Throwable) {}
+            throw e
+        }
+        val took = SystemClock.elapsedRealtime() - t
+        val (vector, similarityMs) = beside?.get() ?: timedEmbed()
+        return Answer(score, vector, took, similarityMs)
     }
 
     /** Chance the photo is explicit: medium + high, from 0 to 1. */
     fun explicitScore(photo: Bitmap): Float {
-        val p = explicit.run(photo, CLIP_MEAN, CLIP_STD)
+        val p = explicit.run(photo)
         check(p.size == 4 && p.all { it.isFinite() }) { "The explicit check gave no usable answer" }
         return (p[2] + p[3]).coerceIn(0f, 1f)
     }
 
-    fun embed(photo: Bitmap): FloatArray = embed(similarity, photo)
-
-    private fun embed(model: ImageModel, photo: Bitmap): FloatArray {
-        val v = model.run(photo, HALF, HALF)
+    fun embed(photo: Bitmap): FloatArray {
+        val v = similarity.run(photo)
         check(v.all { it.isFinite() }) { "The similarity model gave no usable answer" }
         return Vectors.normalise(v)
     }
@@ -194,6 +294,8 @@ class Engines(store: ModelStore, db: Db) : AutoCloseable {
     override fun close() {
         explicit.close()
         similarity.close()
+        helper.shutdown()
+        graphics.shutdown()
     }
 
     companion object {

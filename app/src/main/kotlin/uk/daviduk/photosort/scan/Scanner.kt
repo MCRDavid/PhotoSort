@@ -1,7 +1,12 @@
 package uk.daviduk.photosort.scan
 
+import android.graphics.Bitmap
 import android.os.SystemClock
 import java.io.File
+import java.util.concurrent.Callable
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
 import uk.daviduk.photosort.data.Db
 import uk.daviduk.photosort.data.Photo
 import uk.daviduk.photosort.data.Role
@@ -18,12 +23,13 @@ data class Timing(
     val faces: Long = 0,
     val facePhotos: Int = 0,
     val last: Long = 0,
+    /** Real time. Less than the steps added up, because some run at the same time. */
+    val wall: Long = 0,
 ) {
-    val total get() = read + explicit + similarity + faces
-    val average get() = if (photos == 0) 0 else total / photos
-    fun describe(similarityOn: String): String = if (photos == 0) "No photos timed yet" else buildString {
+    val average get() = if (photos == 0) 0 else wall / photos
+    fun describe(explicitOn: String, similarityOn: String): String = if (photos == 0) "No photos timed yet" else buildString {
         append("$photos photos, average $average ms each: ")
-        append("reading ${read / photos}, explicit check ${explicit / photos}, similarity ${similarity / photos} ($similarityOn)")
+        append("reading ${read / photos}, explicit check ${explicit / photos} ($explicitOn), similarity ${similarity / photos} ($similarityOn)")
         if (facePhotos > 0) append(", faces ${faces / facePhotos}")
     }
 }
@@ -63,22 +69,47 @@ class Scanner(private val db: Db, private val settings: Settings, private val so
         var done = 0
         if (total > 0) {
             report(ScanProgress("Loading the models", 0, total))
-            openEngines().use { engines ->
+            val reader = Executors.newSingleThreadExecutor()
+            try { openEngines().use { engines ->
                 fun work(list: List<Pair<Photo, Role>>, stage: String, privateLook: ((Photo) -> Boolean)?) {
-                    for ((photo, role) in list) {
-                        if (cancelled()) return
-                        waitIfHot()
-                        timing = try {
-                            analyse(engines, photo, role, limit, privateLook, timing)
-                        } catch (e: Exception) {
-                            db.saveProblem(photo.id, "Could not be read")
-                            timing
-                        } catch (e: OutOfMemoryError) {
-                            db.saveProblem(photo.id, "Too large to read")
-                            timing
+                    val waiting = ArrayDeque<Future<Pair<Bitmap, Long>>>()
+                    var next = 0
+                    try {
+                        for ((photo, role) in list) {
+                            // The next photos are opened while the models work on this one.
+                            while (next < list.size && waiting.size < AHEAD) {
+                                val file = File(list[next++].first.path)
+                                waiting += reader.submit(Callable {
+                                    val t = SystemClock.elapsedRealtime()
+                                    PhotoReader.decode(file, Engines.PHOTO_SIDE) to SystemClock.elapsedRealtime() - t
+                                })
+                            }
+                            if (cancelled()) return
+                            waitIfHot()
+                            val t0 = SystemClock.elapsedRealtime()
+                            val opened = waiting.removeFirst()
+                            try {
+                                val (bitmap, readMs) = opened.get()
+                                val now = try {
+                                    analyse(engines, photo, role, limit, privateLook, timing, bitmap, readMs)
+                                } finally {
+                                    bitmap.recycle()
+                                }
+                                val took = SystemClock.elapsedRealtime() - t0
+                                timing = now.copy(last = took, wall = timing.wall + took)
+                            } catch (e: Throwable) {
+                                val why = if (e is ExecutionException) e.cause ?: e else e
+                                db.saveProblem(photo.id, when (why) {
+                                    is OutOfMemoryError -> "Too large to read"
+                                    is Exception -> "Could not be read"
+                                    else -> throw why
+                                })
+                            }
+                            done++
+                            report(ScanProgress(stage, done, total, timing))
                         }
-                        done++
-                        report(ScanProgress(stage, done, total, timing))
+                    } finally {
+                        waiting.forEach { try { it.get().first.recycle() } catch (_: Throwable) {} }
                     }
                 }
                 // Sorted folders first, so unsorted photos can be compared with private
@@ -86,8 +117,8 @@ class Scanner(private val db: Db, private val settings: Settings, private val so
                 work(example, "Learning from your folders", null)
                 val looksPrivate = if (cancelled()) null else sorter.privateLook()
                 work(sort, "Checking photos to sort", looksPrivate)
-                if (timing.photos > 0) db.setSetting("timing", timing.describe(engines.similarityOn))
-            }
+                if (timing.photos > 0) db.setSetting("timing", timing.describe(engines.explicitOn, engines.similarityOn) + whyNotGraphics())
+            } } finally { reader.shutdown() }
         }
         // After a stop too, so the photos done so far can be reviewed. The next scan carries on from there.
         report(ScanProgress("Grouping faces", done, total, timing))
@@ -98,46 +129,44 @@ class Scanner(private val db: Db, private val settings: Settings, private val so
 
     private fun isExplicit(p: Photo, limit: Float) = p.privacy ?: ((p.explicit ?: 1f) >= limit)
 
+    private fun whyNotGraphics() = listOf("explicit" to "explicit check", "similarity" to "similarity").joinToString("") { (key, title) ->
+        if (db.setting("gpu_$key") == "no") ". Graphics chip not used for the $title: ${db.setting("gpu_${key}_why")}" else ""
+    }
+
     private fun analyse(
         engines: Engines, photo: Photo, role: Role, limit: Float,
-        privateLook: ((Photo) -> Boolean)?, before: Timing,
+        privateLook: ((Photo) -> Boolean)?, before: Timing, bitmap: Bitmap, readMs: Long,
     ): Timing {
-        val file = File(photo.path)
-        val t0 = SystemClock.elapsedRealtime()
-        val bitmap = PhotoReader.decode(file, Engines.PHOTO_SIDE)
-        try {
-            val t1 = SystemClock.elapsedRealtime()
-            // The explicit check always comes first.
-            val explicit = photo.explicit ?: engines.explicitScore(bitmap)
-            val t2 = SystemClock.elapsedRealtime()
-            var t3 = t2
-            var readExtra = 0L
-            if (photo.explicit == null) {
-                val vector = engines.embed(bitmap)
-                t3 = SystemClock.elapsedRealtime()
-                val details = PhotoReader.details(file)
-                db.saveAnalysis(photo.id, explicit, vector, details.takenAt, details.lat, details.lon)
-                readExtra = SystemClock.elapsedRealtime() - t3
-            }
-            val current = db.photo(photo.id) ?: return before
-            var faceTime = 0L
-            var faced = 0
-            // No face work on private folders, flagged photos, or photos that match a private folder.
-            if (role != Role.PRIVATE && !isExplicit(current, limit) && (current.privacy == false || privateLook?.invoke(current) != true)) {
-                val t4 = SystemClock.elapsedRealtime()
-                db.saveFaces(photo.id, engines.faces(photo.id, bitmap))
-                faceTime = SystemClock.elapsedRealtime() - t4
-                faced = 1
-            }
-            val now = Timing(
-                before.photos + 1, before.read + (t1 - t0) + readExtra, before.explicit + (t2 - t1),
-                before.similarity + (t3 - t2), before.faces + faceTime, before.facePhotos + faced,
-            )
-            return now.copy(last = now.total - before.total)
-        } finally {
-            bitmap.recycle()
+        var read = readMs
+        var explicitMs = 0L
+        var similarityMs = 0L
+        if (photo.explicit == null) {
+            val a = engines.look(bitmap)
+            explicitMs = a.explicitMs
+            similarityMs = a.similarityMs
+            val t = SystemClock.elapsedRealtime()
+            val details = PhotoReader.details(File(photo.path))
+            db.saveAnalysis(photo.id, a.explicit, a.vector, details.takenAt, details.lat, details.lon)
+            read += SystemClock.elapsedRealtime() - t
         }
+        val current = db.photo(photo.id) ?: return before
+        var faceTime = 0L
+        var faced = 0
+        // The explicit answer is always in before any face work. None for private folders,
+        // flagged photos, or photos that match a private folder.
+        if (role != Role.PRIVATE && !isExplicit(current, limit) && (current.privacy == false || privateLook?.invoke(current) != true)) {
+            val t = SystemClock.elapsedRealtime()
+            db.saveFaces(photo.id, engines.faces(photo.id, bitmap))
+            faceTime = SystemClock.elapsedRealtime() - t
+            faced = 1
+        }
+        return before.copy(
+            photos = before.photos + 1, read = before.read + read, explicit = before.explicit + explicitMs,
+            similarity = before.similarity + similarityMs, faces = before.faces + faceTime, facePhotos = before.facePhotos + faced,
+        )
     }
+
+    private companion object { const val AHEAD = 3 }
 
     /** Matches the database to the folder: adds new photos, forgets missing ones. */
     private fun syncFolder(folderId: Long, dir: File) {
