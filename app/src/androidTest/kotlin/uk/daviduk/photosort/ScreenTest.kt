@@ -133,8 +133,9 @@ class ScreenTest {
         find("Back").click()
         reach("Review suggestions"); find("Nothing waiting")
         reach("Private queue").click()
-        find("Not private"); picture("private")
-        assertNotNull(device.findObject(By.desc("Private photo, blurred")))
+        find("Not private")
+        // The picture loads a moment after the words.
+        assertNotNull(device.wait(Until.findObject(By.desc("Private photo, blurred")), 10_000)); picture("private")
         find("Back").click()
         reach("Settings").click()
         find("Explicit check limit"); picture("settings")

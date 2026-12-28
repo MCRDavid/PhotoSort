@@ -26,7 +26,7 @@ import uk.daviduk.photosort.data.Face
 
 /** One LiteRT model with one image in and one list of numbers out. */
 private class ImageModel(
-    file: File, private val side: Int, accelerator: Accelerator,
+    file: File, private val side: Int, vararg accelerators: Accelerator,
     precision: CompiledModel.GpuOptions.Precision = CompiledModel.GpuOptions.Precision.DEFAULT,
 ) : AutoCloseable {
     private val model: CompiledModel
@@ -36,9 +36,9 @@ private class ImageModel(
     private val values = FloatArray(3 * side * side)
 
     init {
-        val options = CompiledModel.Options(accelerator)
-        if (accelerator == Accelerator.CPU) options.cpuOptions = CompiledModel.CpuOptions(THREADS)
-        else options.gpuOptions = CompiledModel.GpuOptions(precision = precision)
+        val options = CompiledModel.Options(*accelerators)
+        if (Accelerator.CPU in accelerators) options.cpuOptions = CompiledModel.CpuOptions(THREADS)
+        if (Accelerator.GPU in accelerators) options.gpuOptions = CompiledModel.GpuOptions(precision = precision)
         model = CompiledModel.create(file.path, options)
         input = model.createInputBuffers()
         output = model.createOutputBuffers()
@@ -107,7 +107,7 @@ private class FastModel(
     private val cpu = lazy { ImageModel(file, side, Accelerator.CPU) }
     private var gpu: ImageModel? = null
     private var runs = 0
-    private val key = "gpu_$name"
+    private val key = "gpu2_$name"
     val on get() = if (gpu != null) "GPU" else "CPU"
 
     init { start() }
@@ -128,23 +128,37 @@ private class FastModel(
         val tries = before.removePrefix("try ").toIntOrNull() ?: 0
         if (tries >= 3) return giveUp("it stopped the app")
         db.setSetting(key, "try ${tries + 1}")
-        var problem = ""
-        for (precision in listOf(CompiledModel.GpuOptions.Precision.DEFAULT, CompiledModel.GpuOptions.Precision.FP32)) {
+        val problems = ArrayList<String>()
+        val pictures = PICTURES.map(::testPicture)
+        val right = pictures.map(::slow)
+        val slowMs = quickest { slow(pictures[0]) }
+        for (way in WAYS) {
             var model: ImageModel? = null
-            try {
-                model = onGraphics { ImageModel(file, side, Accelerator.GPU, precision) }
+            val problem = try {
+                model = onGraphics { ImageModel(file, side, *way.chips, precision = way.precision) }
                 val loaded = model
-                if (PICTURES.all { n -> val p = testPicture(n); same(onGraphics { loaded.run(p, mean, std) }, slow(p)) }) {
-                    gpu = loaded
-                    return
+                if (!pictures.indices.all { same(onGraphics { loaded.run(pictures[it], mean, std) }, right[it]) }) "wrong answers"
+                else {
+                    val ms = quickest { onGraphics { loaded.run(pictures[0], mean, std) } }
+                    if (ms < slowMs) {
+                        gpu = loaded
+                        db.setSetting("${key}_way", "${way.title}, $ms ms against $slowMs")
+                        return
+                    }
+                    "$ms ms against $slowMs"
                 }
-                problem = "it gave different answers"
             } catch (e: Throwable) {
-                problem = "it could not run the model"
+                "failed, " + (e.message ?: e.javaClass.simpleName).lineSequence().first().substringAfterLast("ERROR: ").take(80)
             }
+            problems += "${way.title}: $problem"
             model?.let { m -> try { onGraphics { m.close() } } catch (_: Throwable) {} }
         }
-        giveUp(problem)
+        giveUp(problems.joinToString("; "))
+    }
+
+    /** The best of three, because the first run also sets things up. */
+    private fun quickest(work: () -> Unit): Long = (1..3).minOf {
+        val t = SystemClock.elapsedRealtime(); work(); SystemClock.elapsedRealtime() - t
     }
 
     private fun giveUp(why: String) {
@@ -178,6 +192,14 @@ private class FastModel(
     }
 
     companion object {
+        private class Way(val title: String, val precision: CompiledModel.GpuOptions.Precision, vararg val chips: Accelerator)
+
+        // Quickest first. The last lets the processor do the parts the graphics chip cannot.
+        private val WAYS = listOf(
+            Way("normal", CompiledModel.GpuOptions.Precision.DEFAULT, Accelerator.GPU),
+            Way("precise", CompiledModel.GpuOptions.Precision.FP32, Accelerator.GPU),
+            Way("shared", CompiledModel.GpuOptions.Precision.FP32, Accelerator.GPU, Accelerator.CPU),
+        )
         private const val FIRST = 10
         private const val EVERY = 50
         private val PICTURES = 1..3

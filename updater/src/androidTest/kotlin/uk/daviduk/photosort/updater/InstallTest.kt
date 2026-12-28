@@ -11,6 +11,9 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import java.io.File
+import java.io.InputStream
+import java.security.DigestInputStream
+import java.security.MessageDigest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -55,11 +58,18 @@ class InstallTest {
         repeat(2) { Updates.installFile(apk, UpdateTarget.PHOTOSORT) }
         assertEquals(UpdateTarget.PHOTOSORT, Updates.state.value.saved)
         val copy = saved().single()
-        assertTrue("the saved file is not the same", app.contentResolver.openInputStream(copy)!!.use { it.readBytes() }.contentEquals(apk.readBytes()))
+        assertTrue("the saved file is not the same", hash(app.contentResolver.openInputStream(copy)!!) == hash(apk.inputStream()))
 
         // Opens the phone's own Downloads screen with the file in it.
         DownloadsCopy.open(app)
         waitFor("Downloads did not show the file", 30) { device.hasObject(By.textContains(DownloadsCopy.nameFor(UpdateTarget.PHOTOSORT))) }
+    }
+
+    /** A little at a time: the whole app does not fit in memory twice. */
+    private fun hash(input: InputStream): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        DigestInputStream(input, digest).use { s -> val b = ByteArray(65536); while (s.read(b) >= 0) Unit }
+        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
     private fun saved(): List<Uri> {

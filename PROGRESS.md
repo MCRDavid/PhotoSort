@@ -30,8 +30,10 @@ explicit check catches explicit photos (only harmless samples are used here).
   that permission is gone and the build now refuses it. With Shizuku the Updater installs in one
   tap; without it, the checked file goes to Downloads for the user to open.
 - First phone timing (S23 Ultra, 107 photos): 1476 ms each, of which explicit check 959 and
-  similarity 364 on the processor. The app had not declared OpenCL, so Android kept the graphics
-  chip from it. Now declared; the graphics chip is used only while it matches the processor.
+  similarity 364 on the processor. Why the graphics chip was turned down is not known: the old
+  version did not record it. (OpenCL was already declared by LiteRT's own manifest, so that was
+  not the cause.) The app now tries three ways of using it, keeps one only if it is right and
+  faster, checks it against the processor during scans, and shows the reason if none works.
   Photos are also opened ahead. Not yet timed on the phone.
 - The signing key is set up. Both test APKs for pull request 4 were published and checked.
 - Added, by request: name ideas for groups and folders (also from what the photos show), making

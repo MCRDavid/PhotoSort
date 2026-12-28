@@ -117,7 +117,7 @@ class Scanner(private val db: Db, private val settings: Settings, private val so
                 work(example, "Learning from your folders", null)
                 val looksPrivate = if (cancelled()) null else sorter.privateLook()
                 work(sort, "Checking photos to sort", looksPrivate)
-                if (timing.photos > 0) db.setSetting("timing", timing.describe(engines.explicitOn, engines.similarityOn) + whyNotGraphics())
+                if (timing.photos > 0) db.setSetting("timing", timing.describe(engines.explicitOn, engines.similarityOn) + graphicsNote())
             } } finally { reader.shutdown() }
         }
         // After a stop too, so the photos done so far can be reviewed. The next scan carries on from there.
@@ -129,8 +129,12 @@ class Scanner(private val db: Db, private val settings: Settings, private val so
 
     private fun isExplicit(p: Photo, limit: Float) = p.privacy ?: ((p.explicit ?: 1f) >= limit)
 
-    private fun whyNotGraphics() = listOf("explicit" to "explicit check", "similarity" to "similarity").joinToString("") { (key, title) ->
-        if (db.setting("gpu_$key") == "no") ". Graphics chip not used for the $title: ${db.setting("gpu_${key}_why")}" else ""
+    private fun graphicsNote() = listOf("explicit" to "explicit check", "similarity" to "similarity").joinToString("") { (key, title) ->
+        when (db.setting("gpu2_$key")) {
+            "no" -> ". Graphics chip not used for the $title (${db.setting("gpu2_${key}_why")})"
+            null -> ""
+            else -> ". Graphics chip for the $title: ${db.setting("gpu2_${key}_way")}"
+        }
     }
 
     private fun analyse(
