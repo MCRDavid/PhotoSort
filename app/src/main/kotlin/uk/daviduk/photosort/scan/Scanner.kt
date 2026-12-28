@@ -132,8 +132,8 @@ class Scanner(private val db: Db, private val settings: Settings, private val so
 
     /** For Settings: whether each model ran on the graphics chip, and if not, why. */
     private fun graphicsNote() = listOf("explicit" to "Explicit check", "similarity" to "Similarity").joinToString("\n") { (key, title) ->
-        if (db.setting("gpu2_$key") == "no") "$title: not used (${db.setting("gpu2_${key}_why")})"
-        else "$title: used (${db.setting("gpu2_${key}_way")})"
+        if (db.setting("gpu3_$key") == "no") "$title: not used (${db.setting("gpu3_${key}_why")})"
+        else "$title: used (${db.setting("gpu3_${key}_way")})"
     }
 
     private fun analyse(

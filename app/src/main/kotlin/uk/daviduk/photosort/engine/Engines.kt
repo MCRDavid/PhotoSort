@@ -107,7 +107,7 @@ private class FastModel(
     private val cpu = lazy { ImageModel(file, side, Accelerator.CPU) }
     private var gpu: ImageModel? = null
     private var runs = 0
-    private val key = "gpu2_$name"
+    private val key = "gpu3_$name"
     val on get() = if (gpu != null) "GPU" else "CPU"
 
     init { start() }
@@ -223,7 +223,7 @@ class Engines(store: ModelStore, db: Db) : AutoCloseable {
     private val graphics = Executors.newSingleThreadExecutor()
     private val helper = Executors.newSingleThreadExecutor()
     private val explicit = FastModel(
-        store.file(ModelFiles.EXPLICIT), 448, "explicit", db, graphics, CLIP_MEAN, CLIP_STD,
+        store.explicitForGraphics(), 448, "explicit", db, graphics, CLIP_MEAN, CLIP_STD,
         same = { a, b -> a.size == b.size && a.indices.all { abs(a[it] - b[it]) <= 0.05f } },
         // Only a clear yes or no is taken from the graphics chip.
         unsure = { it.size != 4 || it[2] + it[3] in 0.05f..0.95f },

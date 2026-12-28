@@ -12,6 +12,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import uk.daviduk.photosort.core.FastExplicit
 import uk.daviduk.photosort.core.Places
 import uk.daviduk.photosort.core.Subjects
 import uk.daviduk.photosort.core.Vectors
@@ -58,6 +59,7 @@ class ScanTest {
             Log.i("PhotoSortTest", "similarity runs on ${e.similarityOn}")
             val photos = files.map { PhotoReader.decode(it, Engines.PHOTO_SIDE) }
             photos.forEach { assertTrue(e.explicitScore(it) < 0.3f) }
+            assertEquals("the rearranged explicit check was not made", FastExplicit.NAME, app.models.explicitForGraphics().name)
             val v = photos.map(e::embed)
             assertTrue(Vectors.dot(v[0], v[1]) < 0.75f)
             assertEquals(1, e.faces(1, photos[0]).size)

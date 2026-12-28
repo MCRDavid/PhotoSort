@@ -20,6 +20,11 @@ explicit check catches explicit photos (only harmless samples are used here).
 ## Log
 
 ### 28 December 2026
+- Second phone timing (203 photos): 1407 ms each. Similarity now runs on the graphics chip (47 ms
+  against 254). The explicit check could not: its steps use five dimensions and treat patches as
+  separate photos, which LiteRT's graphics code rejects. scripts/build-explicit-graph.py rewrites
+  the steps with the same weights. Answers were identical on 15 test pictures, it is quicker on a
+  processor too, and a software graphics chip accepts all of it. Not yet timed on the phone.
 - Faster checks on GitHub: pull requests now keep their build cache (before, every run started
   from nothing), tests and lint run beside the APK build, and the models are kept between runs.
 - First report from a real phone: a scan estimated 900 minutes. The time per photo and number of

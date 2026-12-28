@@ -44,6 +44,17 @@ certificate is compromised.
    reflects how well it does on your folders. Corrections are used as extra examples.
 6. No strong match: grouped by similarity into proposed new groups.
 
+## Graphics chip
+
+Both big models use the graphics chip only when it proves itself on that phone: right on test
+pictures, faster than the processor, and matching it on the first photos of each scan, on one
+in fifty after that, and on every explicit score between 0.05 and 0.95. One wrong answer and
+the processor takes over. Settings shows which was used, and why.
+
+The explicit check as published cannot run there, so PhotoSort rearranges its steps on the
+phone, keeping the same weights: see `scripts/build-explicit-graph.py`. The result must match a
+fixed SHA-256.
+
 ## Names and groups
 
 Suggested names use what most of the photos share: a person you named, or a subject; then

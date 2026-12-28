@@ -3,6 +3,8 @@ package uk.daviduk.photosort.core
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.io.SequenceInputStream
+import java.util.zip.GZIPInputStream
 import java.security.MessageDigest
 
 /** One model file: where it comes from and exactly what it must be. */
@@ -41,6 +43,32 @@ object ModelFiles {
     val ALL = listOf(FACE_FIND, FACE_MATCH, EXPLICIT, SIMILARITY)
 
     fun byName(name: String?): ModelFile? = ALL.firstOrNull { it.name == name }
+}
+
+/**
+ * The explicit check with its steps rearranged so the graphics chip can run them. The weights and
+ * the answers are the same. Made on the phone from the checked [ModelFiles.EXPLICIT] and a new
+ * description of the steps, which scripts/build-explicit-graph.py writes.
+ */
+object FastExplicit {
+    const val NAME = "nsfw_image_detector_int8_gpu.tflite"
+    const val WEIGHTS_AT = 1_479_152L
+    const val SHA256 = "600fd631fb61b44836403e35849e205e180fdd78358ce0011fca7bcca273ee22"
+
+    fun build(original: File, steps: InputStream, target: File) {
+        val head = GZIPInputStream(steps).use { it.readBytes() }
+        join(original, head, WEIGHTS_AT, target, SHA256)
+    }
+
+    /** [head], then nothing up to [weightsAt], then the rest of [original]. Kept only if [sha256] fits. */
+    fun join(original: File, head: ByteArray, weightsAt: Long, target: File, sha256: String) {
+        if (head.size > weightsAt) throw IOException("The new steps do not fit")
+        original.inputStream().use { weights ->
+            weights.channel.position(weightsAt)
+            val start = head.copyOf(weightsAt.toInt())
+            VerifiedCopy.copy(SequenceInputStream(start.inputStream(), weights), target, original.length(), sha256)
+        }
+    }
 }
 
 /** Copies a stream to a file and keeps it only if its size and SHA-256 are exactly right. */

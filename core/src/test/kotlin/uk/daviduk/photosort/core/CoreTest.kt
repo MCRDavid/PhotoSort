@@ -5,6 +5,7 @@ import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.Random
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -79,6 +80,21 @@ class CoreTest {
 
     @Test fun apkWithoutPublishedHashIsIgnored() {
         assertNull(ReleaseParser.parse(releasesJson("v2.0.0", false, "main", "")).single().apk(UpdateTarget.PHOTOSORT))
+    }
+
+    @Test fun joinsNewStepsToTheOldWeights() {
+        val dir = java.nio.file.Files.createTempDirectory("fx").toFile()
+        val old = File(dir, "old").apply { writeBytes(ByteArray(1000) { (it % 251).toByte() }) }
+        val head = ByteArray(80) { 7 }
+        val want = head.copyOf(100) + old.readBytes().drop(100)
+        val sha = VerifiedCopy.hex(MessageDigest.getInstance("SHA-256").digest(want))
+        val target = File(dir, "new")
+        FastExplicit.join(old, head, 100, target, sha)
+        assertArrayEquals(want, target.readBytes())
+        target.delete()
+        old.appendBytes(byteArrayOf(1))
+        assertThrows(java.io.IOException::class.java) { FastExplicit.join(old, head, 100, target, sha) }
+        assertFalse(target.exists())
     }
 
     // Moves

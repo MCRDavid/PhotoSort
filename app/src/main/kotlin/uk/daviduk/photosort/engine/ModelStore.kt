@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Bundle
 import java.io.File
 import java.io.IOException
+import uk.daviduk.photosort.core.FastExplicit
 import uk.daviduk.photosort.core.ModelFile
 import uk.daviduk.photosort.core.ModelFiles
 import uk.daviduk.photosort.core.UpdateTarget
@@ -22,6 +23,19 @@ class ModelStore(private val context: Context) {
     fun has(model: ModelFile) = file(model).length() == model.bytes
     fun missing(): List<ModelFile> = ModelFiles.ALL.filterNot(::has)
     val ready get() = missing().isEmpty()
+
+    /** The explicit check in the form the graphics chip accepts, or as it came if that cannot be made. */
+    fun explicitForGraphics(): File {
+        val fast = File(dir, FastExplicit.NAME)
+        // Only ever put there after its SHA-256 matched.
+        if (fast.length() == ModelFiles.EXPLICIT.bytes) return fast
+        return try {
+            FastExplicit.build(file(ModelFiles.EXPLICIT), context.assets.open("explicit_graph.bin"), fast)
+            fast
+        } catch (e: IOException) {
+            file(ModelFiles.EXPLICIT)
+        }
+    }
 
     /** Takes a model file from [source], checking it on the way in. */
     fun import(model: ModelFile, source: java.io.InputStream, onProgress: (Long) -> Unit = {}) =
