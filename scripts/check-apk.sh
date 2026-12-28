@@ -8,6 +8,7 @@ app=$("$tools/aapt2" dump permissions "$1"); updater=$("$tools/aapt2" dump permi
 echo "$app"; echo "$updater"
 if echo "$app" | grep -E "INTERNET|ACCESS_NETWORK_STATE|ACCESS_WIFI_STATE"; then echo "::error::PhotoSort asks for network access"; exit 1; fi
 if echo "$updater" | grep -E "MEDIA|EXTERNAL_STORAGE"; then echo "::error::The Updater asks for photo or file access"; exit 1; fi
+if echo "$updater" | grep REQUEST_INSTALL_PACKAGES; then echo "::error::Play Protect blocks an Updater that asks to install apps"; exit 1; fi
 # The build renames some kinds of asset (.gz loses its ending), so look for the exact name.
 for f in places subjects; do
   if ! unzip -l "$1" assets/$f.bin >/dev/null; then echo "::error::PhotoSort is missing assets/$f.bin"; exit 1; fi

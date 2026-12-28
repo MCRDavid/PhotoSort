@@ -23,12 +23,16 @@ explicit check catches explicit photos (only harmless samples are used here).
 - First report from a real phone: a scan estimated 900 minutes. The time per photo and number of
   photos are not known yet. Stopping a scan now still gives suggestions for the photos done, and
   a long scan keeps the phone awake past 12 hours.
-- Emulator: installing PhotoSort through Android's prompt passed. Name ideas now put the known
+- Name ideas now put the known
   place and month before less likely subjects.
-- The Updater can now install PhotoSort when it is missing, as well as update both apps. It uses
-  Shizuku when that is running, otherwise Android's own install prompt. This needs the "install
-  unknown apps" permission (REQUEST_INSTALL_PACKAGES), in the Updater only. New emulator test:
-  InstallTest. Not known yet: whether Play Protect objects to that permission on a real phone.
+- The Updater can fetch PhotoSort when it is missing. A first version asked for Android's
+  "install unknown apps" permission and Play Protect blocked it as harmful on a real phone, so
+  that permission is gone and the build now refuses it. With Shizuku the Updater installs in one
+  tap; without it, the checked file goes to Downloads for the user to open.
+- First phone timing (S23 Ultra, 107 photos): 1476 ms each, of which explicit check 959 and
+  similarity 364 on the processor. The app had not declared OpenCL, so Android kept the graphics
+  chip from it. Now declared; the graphics chip is used only while it matches the processor.
+  Photos are also opened ahead. Not yet timed on the phone.
 - The signing key is set up. Both test APKs for pull request 4 were published and checked.
 - Added, by request: name ideas for groups and folders (also from what the photos show), making
   your own groups, adding photos most alike first, moving or taking out photos, merging several

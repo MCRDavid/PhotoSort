@@ -14,16 +14,8 @@ class InstallResultReceiver : BroadcastReceiver() {
         val target = UpdateTarget.entries.firstOrNull { it.name == intent.getStringExtra("target") }
         when (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
             PackageInstaller.STATUS_SUCCESS -> Updates.installEnded(target, null)
-            PackageInstaller.STATUS_PENDING_USER_ACTION -> {
-                val ask = intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
-                try {
-                    context.startActivity(ask!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                    Updates.promptShown(target)
-                } catch (e: Exception) {
-                    Updates.installEnded(target, "Android could not show its question")
-                }
-            }
-            PackageInstaller.STATUS_FAILURE_ABORTED -> Updates.installEnded(target, "you cancelled it, or Android stopped it")
+            // Not expected through Shizuku, which installs as the phone's own shell.
+            PackageInstaller.STATUS_PENDING_USER_ACTION -> Updates.installEnded(target, "Android asked for a confirmation that Shizuku cannot give")
             else -> Updates.installEnded(target, intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "Android refused it")
         }
     }

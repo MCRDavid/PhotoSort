@@ -1,37 +1,29 @@
 package uk.daviduk.photosort.updater
 
+import android.content.ContentUris
 import android.content.Intent
+import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.provider.MediaStore
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import java.io.File
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import uk.daviduk.photosort.core.UpdateTarget
 
-/** Installs PhotoSort through Android's prompt. Runs first, on an emulator without PhotoSort. */
+/** Hands a checked PhotoSort to the user to install. Runs first, on an emulator without PhotoSort. */
 @RunWith(AndroidJUnit4::class)
 class InstallTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val app = instrumentation.targetContext.applicationContext
     private val device = UiDevice.getInstance(instrumentation)
-
-    private fun tap(text: String, wait: Long = 30_000) {
-        val end = SystemClock.uptimeMillis() + wait
-        while (SystemClock.uptimeMillis() < end) {
-            device.findObject(By.text(text).clickable(true))?.let { it.click(); return }
-            device.findObject(By.textContains("isn't responding"))?.let { device.findObject(By.text("Close app"))?.click() }
-            SystemClock.sleep(300)
-        }
-        throw AssertionError("\"$text\" did not show. On screen: ${device.findObjects(By.textContains("")).mapNotNull { it.text }.take(30)}")
-    }
 
     private fun waitFor(what: String, seconds: Int, done: () -> Boolean) {
         val end = SystemClock.uptimeMillis() + seconds * 1000
@@ -41,9 +33,8 @@ class InstallTest {
         }
     }
 
-    @Test fun installsPhotoSortWithAndroidsPrompt() {
+    @Test fun savesACheckedPhotoSortForTheUserToOpen() {
         assertNull("PhotoSort must not be installed yet", Updates.installed(UpdateTarget.PHOTOSORT))
-        assertTrue(PromptInstaller.allowed(app))
         app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         waitFor("the Updater did not open", 30) { device.hasObject(By.textContains("PhotoSort Updater")) }
 
@@ -51,22 +42,30 @@ class InstallTest {
         val pipe = instrumentation.uiAutomation.executeShellCommand("cat /data/local/tmp/photosort.apk")
         ParcelFileDescriptor.AutoCloseInputStream(pipe).use { i -> apk.outputStream().use(i::copyTo) }
 
-        // The wrong app, or a damaged file, never reaches Android's prompt.
+        // The wrong app, or a damaged file, is never handed over.
         Updates.installFile(apk, UpdateTarget.UPDATER)
         assertEquals("The download is a different app, so it was rejected.", Updates.state.value.message)
         val broken = File(app.cacheDir, "broken.apk").apply { writeBytes(apk.inputStream().use { it.readNBytes(200_000) }) }
         Updates.installFile(broken, UpdateTarget.PHOTOSORT)
         assertEquals("The download is not a valid app.", Updates.state.value.message)
 
-        // Saying no installs nothing.
-        Updates.installFile(apk, UpdateTarget.PHOTOSORT)
-        tap("Cancel")
-        waitFor("cancelling was not noticed", 20) { Updates.state.value.message.orEmpty().contains("not installed") }
-        assertNull(Updates.installed(UpdateTarget.PHOTOSORT))
+        assertTrue("nothing should be saved yet", saved().isEmpty())
 
-        Updates.installFile(apk, UpdateTarget.PHOTOSORT)
-        tap("Install")
-        waitFor("PhotoSort was not installed", 90) { Updates.state.value.message == "PhotoSort is installed." }
-        assertNotNull(Updates.installed(UpdateTarget.PHOTOSORT))
+        // Twice, because the second download must replace the first.
+        repeat(2) { Updates.installFile(apk, UpdateTarget.PHOTOSORT) }
+        assertEquals(UpdateTarget.PHOTOSORT, Updates.state.value.saved)
+        val copy = saved().single()
+        assertTrue("the saved file is not the same", app.contentResolver.openInputStream(copy)!!.use { it.readBytes() }.contentEquals(apk.readBytes()))
+
+        // Opens the phone's own Downloads screen with the file in it.
+        DownloadsCopy.open(app)
+        waitFor("Downloads did not show the file", 30) { device.hasObject(By.textContains(DownloadsCopy.nameFor(UpdateTarget.PHOTOSORT))) }
+    }
+
+    private fun saved(): List<Uri> {
+        val all = MediaStore.Downloads.EXTERNAL_CONTENT_URI
+        return app.contentResolver.query(all, arrayOf(MediaStore.MediaColumns._ID), null, null, null)!!.use { c ->
+            buildList { while (c.moveToNext()) add(ContentUris.withAppendedId(all, c.getLong(0))) }
+        }
     }
 }

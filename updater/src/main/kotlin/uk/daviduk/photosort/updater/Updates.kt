@@ -31,6 +31,8 @@ data class UpdaterState(
     val progress: Float? = null,
     val message: String? = null,
     val updates: List<AppUpdate> = emptyList(),
+    /** Checked and in Downloads, waiting for the user to open it. */
+    val saved: UpdateTarget? = null,
     val checked: Boolean = false,
     /** Goes up when files change, so the screen looks again. */
     val version: Int = 0,
@@ -134,7 +136,7 @@ object Updates {
         }
     }
 
-    /** Call only after the user confirmed. Needs [shizukuReady] or [PromptInstaller.allowed]. */
+    /** Call only after the user confirmed. Without [shizukuReady] the user opens the file to finish. */
     fun install(update: AppUpdate) {
         if (job?.isActive == true) return
         job = scope.launch {
@@ -152,19 +154,28 @@ object Updates {
         }
     }
 
-    /** Checks the file, then installs it with Shizuku, or by asking with Android's prompt. */
+    /** Checks the file, then installs it with Shizuku, or saves it for the user to open. */
     fun installFile(file: File, target: UpdateTarget) {
         problemWith(file, target)?.let { return end(it) }
         set("Installing ${target.title}", null)
         // A fresh PhotoSort has no models yet.
         if (target == UpdateTarget.PHOTOSORT && installed(target) == null) forgetImports()
-        val result = InstallResultReceiver.sender(context, target)
-        if (shizukuReady()) ShizukuInstaller.install(target.packageName, file, result)
-        else PromptInstaller.install(context, target.packageName, file, result)
+        if (shizukuReady()) return ShizukuInstaller.install(target.packageName, file, InstallResultReceiver.sender(context, target))
+        DownloadsCopy.save(context, target, file)
+        savedAt = System.currentTimeMillis()
+        state.value = state.value.copy(saved = target)
+        end("${target.title} is downloaded and checked. Open ${DownloadsCopy.nameFor(target)} in your Downloads to install it.")
     }
 
-    /** Android is showing its question. It may never be answered, so this does not wait. */
-    fun promptShown(target: UpdateTarget?) = end("Android is asking whether to install ${target?.title ?: "the app"}.")
+    private var savedAt = 0L
+
+    /** After the user comes back: did the file they opened get installed? */
+    fun noticeInstall() {
+        val target = state.value.saved ?: return
+        if ((installed(target)?.lastUpdateTime ?: 0) < savedAt) return
+        state.value = state.value.copy(saved = null)
+        installEnded(target, null)
+    }
 
     fun installEnded(target: UpdateTarget?, problem: String?) {
         if (problem == null) state.value = state.value.copy(updates = state.value.updates.filter { it.target != target })
