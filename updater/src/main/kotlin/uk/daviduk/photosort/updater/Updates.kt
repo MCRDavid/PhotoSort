@@ -117,18 +117,24 @@ object Updates {
                 val releases = Net.releases()
                 prefs.edit().putLong("last_check", System.currentTimeMillis()).apply()
                 val found = UpdateTarget.entries.mapNotNull { t ->
-                    val build = build(t.packageName) ?: return@mapNotNull null
+                    // PhotoSort can be installed from here too: the same kind of build as this app.
+                    val build = build(t.packageName)
+                        ?: build(context.packageName)?.copy(versionName = "0", commit = "") ?: return@mapNotNull null
                     UpdateDecision.decide(releases, t, build)?.let { AppUpdate(t, it.tag, it.apk(t)!!) }
                 }
                 state.value = state.value.copy(updates = found, checked = true)
-                end(if (found.isEmpty()) "Both apps are up to date." else null)
+                end(when {
+                    found.isNotEmpty() -> null
+                    installed(UpdateTarget.PHOTOSORT) == null -> "GitHub has no PhotoSort build for this Updater yet."
+                    else -> "Both apps are up to date."
+                })
             } catch (e: Exception) {
                 end("Could not check for updates: ${e.message}")
             }
         }
     }
 
-    /** Call only after the user confirmed. Needs Shizuku; see [shizukuReady]. */
+    /** Call only after the user confirmed. Needs [shizukuReady] or [PromptInstaller.allowed]. */
     fun install(update: AppUpdate) {
         if (job?.isActive == true) return
         job = scope.launch {
@@ -137,20 +143,32 @@ object Updates {
                 Net.download(update.asset.url, file, update.asset.bytes, update.asset.sha256) {
                     set("Downloading ${update.target.title}", it.toFloat() / update.asset.bytes)
                 }
-                problemWith(file, update.target)?.let { file.delete(); return@launch end(it) }
-                set("Installing ${update.target.title}", null)
-                ShizukuInstaller.install(update.target.packageName, file, InstallResultReceiver.sender(context, update.target))
+                installFile(file, update.target)
             } catch (e: Throwable) {
-                end("The update was not installed: ${e.message ?: e.javaClass.simpleName}")
+                end("${update.target.title} was not installed: ${e.message ?: e.javaClass.simpleName}")
             } finally {
                 file.delete()
             }
         }
     }
 
+    /** Checks the file, then installs it with Shizuku, or by asking with Android's prompt. */
+    fun installFile(file: File, target: UpdateTarget) {
+        problemWith(file, target)?.let { return end(it) }
+        set("Installing ${target.title}", null)
+        // A fresh PhotoSort has no models yet.
+        if (target == UpdateTarget.PHOTOSORT && installed(target) == null) forgetImports()
+        val result = InstallResultReceiver.sender(context, target)
+        if (shizukuReady()) ShizukuInstaller.install(target.packageName, file, result)
+        else PromptInstaller.install(context, target.packageName, file, result)
+    }
+
+    /** Android is showing its question. It may never be answered, so this does not wait. */
+    fun promptShown(target: UpdateTarget?) = end("Android is asking whether to install ${target?.title ?: "the app"}.")
+
     fun installEnded(target: UpdateTarget?, problem: String?) {
         if (problem == null) state.value = state.value.copy(updates = state.value.updates.filter { it.target != target })
-        end(if (problem == null) "${target?.title ?: "The app"} was updated." else "The update was not installed: $problem")
+        end(if (problem == null) "${target?.title ?: "The app"} is installed." else "${target?.title ?: "The app"} was not installed: $problem")
     }
 
     fun shizukuReady(): Boolean = try {

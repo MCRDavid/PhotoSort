@@ -15,12 +15,15 @@ class InstallResultReceiver : BroadcastReceiver() {
         when (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
             PackageInstaller.STATUS_SUCCESS -> Updates.installEnded(target, null)
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
-                // Not expected through Shizuku, but if Android asks, show its question.
-                intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)?.let {
-                    try { context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
+                val ask = intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
+                try {
+                    context.startActivity(ask!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    Updates.promptShown(target)
+                } catch (e: Exception) {
+                    Updates.installEnded(target, "Android could not show its question")
                 }
-                Updates.installEnded(target, "Android asked for confirmation")
             }
+            PackageInstaller.STATUS_FAILURE_ABORTED -> Updates.installEnded(target, "you cancelled it, or Android stopped it")
             else -> Updates.installEnded(target, intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "Android refused it")
         }
     }

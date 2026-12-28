@@ -20,6 +20,10 @@ explicit check catches explicit photos (only harmless samples are used here).
 ## Log
 
 ### 28 December 2026
+- The Updater can now install PhotoSort when it is missing, as well as update both apps. It uses
+  Shizuku when that is running, otherwise Android's own install prompt. This needs the "install
+  unknown apps" permission (REQUEST_INSTALL_PACKAGES), in the Updater only. New emulator test:
+  InstallTest. Not known yet: whether Play Protect objects to that permission on a real phone.
 - The signing key is set up. Both test APKs for pull request 4 were published and checked.
 - Added, by request: name ideas for groups and folders (also from what the photos show), making
   your own groups, adding photos most alike first, moving or taking out photos, merging several

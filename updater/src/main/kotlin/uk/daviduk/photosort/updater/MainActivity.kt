@@ -73,6 +73,8 @@ class MainActivity : ComponentActivity() {
         var chosen by remember { mutableStateOf<AppUpdate?>(null) }
         var mode by remember { mutableStateOf(Updates.mode) }
         val wanted = remember(state.version, resumed) { Updates.wanted() }
+        val missing = remember(state, resumed) { Updates.installed(UpdateTarget.PHOTOSORT) == null }
+        val canPrompt = remember(resumed) { PromptInstaller.allowed(this) }
         val megabytes = wanted.sumOf { it.bytes } / 1_000_000
 
         Scaffold(topBar = { TopAppBar({ Text("PhotoSort Updater") }) }) { pad ->
@@ -88,6 +90,32 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 state.message?.let { item { Block { Text(it) } } }
+                if (missing && state.updates.none { it.target == UpdateTarget.PHOTOSORT }) item {
+                    Block {
+                        Text("PhotoSort is not installed", style = MaterialTheme.typography.titleMedium)
+                        Text("This app can download and install it for you.")
+                        Button({ Updates.check() }, enabled = state.busy == null) { Text("Find PhotoSort") }
+                    }
+                }
+                items(state.updates, key = { it.target.name }) { u ->
+                    val fresh = Updates.installed(u.target) == null
+                    Block {
+                        Text(if (fresh) "Install ${u.target.title}" else "Update for ${u.target.title}", style = MaterialTheme.typography.titleMedium)
+                        Text("Build ${u.tag}, ${(u.asset.bytes / 1_000_000).coerceAtLeast(1)} MB")
+                        when {
+                            Updates.shizukuReady() || canPrompt ->
+                                Button({ chosen = u; confirm = "update" }, enabled = state.busy == null) { Text(if (fresh) "Install" else "Update") }
+                            else -> {
+                                Text("Android needs your permission once before this app can install others. Turn on \"Allow from this source\", then come back.")
+                                Button({
+                                    startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+                                }) { Text("Open the setting") }
+                                if (Updates.shizukuNeedsPermission()) TextButton({ try { Shizuku.requestPermission(1) } catch (_: Throwable) {} }) { Text("Use Shizuku instead") }
+                                TextButton({ startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u.asset.url))) }) { Text("Download in browser") }
+                            }
+                        }
+                    }
+                }
                 item {
                     Block {
                         Text("Models", style = MaterialTheme.typography.titleMedium)
@@ -112,20 +140,6 @@ class MainActivity : ComponentActivity() {
                         OutlinedButton({ Updates.check() }, enabled = state.busy == null) { Text("Check now") }
                     }
                 }
-                items(state.updates, key = { it.target.name }) { u ->
-                    Block {
-                        Text("${u.target.title} ${u.tag}", style = MaterialTheme.typography.titleMedium)
-                        Text("${u.asset.bytes / 1_000_000} MB")
-                        when {
-                            Updates.shizukuReady() -> Button({ chosen = u; confirm = "update" }, enabled = state.busy == null) { Text("Install") }
-                            Updates.shizukuNeedsPermission() -> Button({ try { Shizuku.requestPermission(1) } catch (_: Throwable) {} }) { Text("Allow Shizuku") }
-                            else -> {
-                                Text("Shizuku is not running, so this will open in your browser. Android checks that it is signed with the same key before it replaces the app.")
-                                Button({ startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u.asset.url))) }) { Text("Download in browser") }
-                            }
-                        }
-                    }
-                }
                 item {
                     Block {
                         Text("Check for updates by itself", style = MaterialTheme.typography.titleMedium)
@@ -148,7 +162,7 @@ class MainActivity : ComponentActivity() {
                 DownloadService.start(this)
             }
             "update" -> chosen?.let { u ->
-                Ask("Update ${u.target.title}?", "${u.asset.bytes / 1_000_000} MB from GitHub. The app closes while it updates.$mobile", "Download and install", { confirm = null }) { Updates.install(u) }
+                Ask(if (missing && u.target == UpdateTarget.PHOTOSORT) "Install ${u.target.title}?" else "Update ${u.target.title}?", "${u.asset.bytes / 1_000_000} MB from GitHub. It is checked first, then ${if (Updates.shizukuReady()) "installed through Shizuku" else "Android asks you to confirm"}.$mobile", "Download and install", { confirm = null }) { Updates.install(u) }
             }
         }
     }

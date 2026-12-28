@@ -71,6 +71,9 @@ class CoreTest {
         val build = InstalledBuild("1.0.9", "def", false, "pr-3")
         assertNotNull(UpdateDecision.decide(test, UpdateTarget.PHOTOSORT, build))
         assertNull(UpdateDecision.decide(test, UpdateTarget.PHOTOSORT, build.copy(commit = "ABC")))
+        // PhotoSort not installed yet.
+        assertNotNull(UpdateDecision.decide(test, UpdateTarget.PHOTOSORT, build.copy(versionName = "0", commit = "")))
+        assertNotNull(UpdateDecision.decide(stable, UpdateTarget.PHOTOSORT, release.copy(versionName = "0")))
         assertNull(UpdateDecision.decide(test, UpdateTarget.PHOTOSORT, release))
     }
 
