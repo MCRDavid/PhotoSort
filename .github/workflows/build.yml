@@ -18,7 +18,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build:
+  # Runs beside the APK build, so the slower of the two sets the time.
+  checks:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -31,11 +32,41 @@ jobs:
           java-version: '21'
       # Also checks the Gradle wrapper against official releases.
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
-      - name: Test and build
+        with:
+          # Pull requests keep their own cache too, so a small change is a quick build.
+          # GitHub never lets main use a cache that a pull request saved.
+          cache-read-only: false
+      - name: Test and lint
+        run: ./gradlew --no-daemon --console=plain --stacktrace :core:test :app:lintDebug :updater:lintDebug
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: build-reports
+          path: '**/build/reports/'
+          retention-days: 7
+
+  apks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      # Also checks the Gradle wrapper against official releases.
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          # Pull requests keep their own cache too, so a small change is a quick build.
+          # GitHub never lets main use a cache that a pull request saved.
+          cache-read-only: false
+      - name: Build
         env:
           PHOTOSORT_BUILD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           PHOTOSORT_BUILD_SOURCE: ${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || (github.ref == 'refs/heads/main' && 'main' || 'branch') }}
-        run: ./gradlew --no-daemon --console=plain --stacktrace :core:test :app:lintDebug :updater:lintDebug :app:assembleBeta :updater:assembleBeta
+        run: ./gradlew --no-daemon --console=plain --stacktrace :app:assembleBeta :updater:assembleBeta
       - name: Check the finished APKs
         run: |
           mkdir out
@@ -50,12 +81,20 @@ jobs:
           path: out/
           if-no-files-found: error
           retention-days: 14
-      - if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: build-reports
-          path: '**/build/reports/'
-          retention-days: 7
+
+  # The check that main requires. It passes only when both jobs above really passed.
+  build:
+    needs: [checks, apks]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          CHECKS: ${{ needs.checks.result }}
+          APKS: ${{ needs.apks.result }}
+        run: |
+          echo "checks: $CHECKS, apks: $APKS"
+          [ "$CHECKS" = success ] && [ "$APKS" = success ]
 
   publish:
     needs: build

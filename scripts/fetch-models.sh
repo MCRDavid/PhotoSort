@@ -15,7 +15,7 @@ if not len(names) == len(urls) == len(shas) == 4: sys.exit(f"ModelFiles.kt has c
 for row in zip(names, urls, shas): print(*row)
 P
   if echo "$sha  $dir/$name" | sha256sum -c --status 2>/dev/null; then echo "Have $name"; continue; fi
-  curl -sSfL --proto '=https' --proto-redir '=https' --retry 3 -o "$dir/$name.part" "$url"
+  curl -sSfL --proto '=https' --proto-redir '=https' --retry 5 --retry-all-errors -o "$dir/$name.part" "$url"
   if ! echo "$sha  $dir/$name.part" | sha256sum -c --status; then rm -f "$dir/$name.part"; echo "$name does not match its SHA-256" >&2; exit 1; fi
   mv "$dir/$name.part" "$dir/$name"; echo "Fetched $name"
 done

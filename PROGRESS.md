@@ -20,6 +20,8 @@ explicit check catches explicit photos (only harmless samples are used here).
 ## Log
 
 ### 28 December 2026
+- Faster checks on GitHub: pull requests now keep their build cache (before, every run started
+  from nothing), tests and lint run beside the APK build, and the models are kept between runs.
 - First report from a real phone: a scan estimated 900 minutes. The time per photo and number of
   photos are not known yet. Stopping a scan now still gives suggestions for the photos done, and
   a long scan keeps the phone awake past 12 hours.
