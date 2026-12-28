@@ -68,7 +68,7 @@ class InstallTest {
     /** A little at a time: the whole app does not fit in memory twice. */
     private fun hash(input: InputStream): String {
         val digest = MessageDigest.getInstance("SHA-256")
-        DigestInputStream(input, digest).use { s -> val b = ByteArray(65536); while (s.read(b) >= 0) Unit }
+        DigestInputStream(input, digest).use { s -> val b = ByteArray(65536); while (s.read(b) >= 0) { /* the digest fills as it reads */ } }
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 

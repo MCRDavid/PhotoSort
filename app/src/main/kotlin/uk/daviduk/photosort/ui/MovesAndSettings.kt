@@ -1,5 +1,8 @@
 package uk.daviduk.photosort.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -94,7 +97,7 @@ fun MovesScreen(app: PhotoSortApp, back: () -> Unit) {
 @Composable
 fun SettingsScreen(app: PhotoSortApp, back: () -> Unit) {
     val scope = rememberCoroutineScope()
-    val info by load(app) { a -> Triple(a.db.setting("timing"), a.sorter.selfTest(), Unit) }
+    val info by load(app) { a -> Triple(a.db.setting("timing"), a.sorter.selfTest(), a.db.setting("graphics")) }
     fun save(block: () -> Unit) { scope.launch(Dispatchers.IO) { block(); app.actions.refreshSoon() } }
     Page("Settings", back) { pad ->
         LazyColumn(Modifier.fillMaxSize().padding(pad).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -120,7 +123,16 @@ fun SettingsScreen(app: PhotoSortApp, back: () -> Unit) {
             item {
                 Panel {
                     Text("Time per photo", style = MaterialTheme.typography.titleMedium)
-                    Quiet(info?.first ?: "Known after a scan.")
+                    val times = info?.first
+                    if (times == null) Quiet("Known after a scan.") else {
+                        // Screenshots are blocked, so the text can be copied instead.
+                        val all = listOfNotNull(times, info?.third?.let { "Graphics chip\n$it" }).joinToString("\n\n")
+                        Quiet(all)
+                        val context = LocalContext.current
+                        TextButton({
+                            context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("PhotoSort timings", all))
+                        }) { Text("Copy") }
+                    }
                 }
             }
             item {

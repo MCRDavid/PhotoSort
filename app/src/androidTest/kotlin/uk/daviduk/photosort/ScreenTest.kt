@@ -139,6 +139,7 @@ class ScreenTest {
         find("Back").click()
         reach("Settings").click()
         find("Explicit check limit"); picture("settings")
+        reach("Graphics chip"); reach("Copy").click(); picture("timings")
         TestFiles.reset()
     }
 
