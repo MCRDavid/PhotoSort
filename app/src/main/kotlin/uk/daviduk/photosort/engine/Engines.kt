@@ -10,7 +10,6 @@ import java.util.concurrent.Callable
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
-import kotlin.math.abs
 import org.opencv.android.OpenCVLoader
 import org.opencv.android.Utils
 import org.opencv.core.CvType
@@ -19,10 +18,12 @@ import org.opencv.core.Size
 import org.opencv.imgproc.Imgproc
 import org.opencv.objdetect.FaceDetectorYN
 import org.opencv.objdetect.FaceRecognizerSF
+import uk.daviduk.photosort.core.ExplicitScore
 import uk.daviduk.photosort.core.ModelFiles
 import uk.daviduk.photosort.core.Vectors
 import uk.daviduk.photosort.data.Db
 import uk.daviduk.photosort.data.Face
+import uk.daviduk.photosort.data.Settings
 
 /** One LiteRT model with one image in and one list of numbers out. */
 private class ImageModel(
@@ -222,11 +223,12 @@ private class FastModel(
 class Engines(store: ModelStore, db: Db) : AutoCloseable {
     private val graphics = Executors.newSingleThreadExecutor()
     private val helper = Executors.newSingleThreadExecutor()
+    private val limit = Settings(db).explicitLimit
     private val explicit = FastModel(
         store.explicitForGraphics(), 448, "explicit", db, graphics, CLIP_MEAN, CLIP_STD,
-        same = { a, b -> a.size == b.size && a.indices.all { abs(a[it] - b[it]) <= 0.05f } },
+        same = { a, b -> a.size == 4 && b.size == 4 && ExplicitScore.agree(a[2] + a[3], b[2] + b[3]) },
         // Only a clear yes or no is taken from the graphics chip.
-        unsure = { it.size != 4 || it[2] + it[3] in 0.05f..0.95f },
+        unsure = { it.size != 4 || ExplicitScore.near(limit, it[2] + it[3]) },
     )
     private val similarity = FastModel(
         store.file(ModelFiles.SIMILARITY), 224, "similarity", db, graphics, HALF, HALF,

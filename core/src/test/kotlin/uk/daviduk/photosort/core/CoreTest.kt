@@ -5,6 +5,7 @@ import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.Random
+import kotlin.math.abs
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -80,6 +81,20 @@ class CoreTest {
 
     @Test fun apkWithoutPublishedHashIsIgnored() {
         assertNull(ReleaseParser.parse(releasesJson("v2.0.0", false, "main", "")).single().apk(UpdateTarget.PHOTOSORT))
+    }
+
+    @Test fun explicitScoresFromTwoChipsAreComparedFairly() {
+        for ((a, b) in listOf(0.5f to 0.6f, 0.0002f to 0.02f, 0.99f to 0.98f)) assertTrue("$a $b", ExplicitScore.agree(a, b))
+        for ((a, b) in listOf(0.02f to 0.5f, 0.05f to 0.3f, 0.95f to 0.5f, 0f to 1f, Float.NaN to 0.1f)) {
+            assertFalse("$a $b", ExplicitScore.agree(a, b)); assertFalse("$b $a", ExplicitScore.agree(b, a))
+        }
+        for (s in listOf(0.3f, 0.5f, 0.75f, Float.NaN)) assertTrue("$s", ExplicitScore.near(0.5f, s))
+        for (s in listOf(0.001f, 0.1f, 0.9f)) assertFalse("$s", ExplicitScore.near(0.5f, s))
+        // Whatever the limit, a score taken from the graphics chip alone cannot be on the wrong side of it.
+        for (limit in listOf(0.05f, 0.3f, 0.5f, 0.95f)) for (i in 1 until 1000) for (j in 1 until 1000 step 7) {
+            val fast = i / 1000f; val exact = j / 1000f
+            if ((fast >= limit) != (exact >= limit) && abs(fast - exact) > 0.03f && ExplicitScore.agree(fast, exact)) assertTrue("$limit $fast $exact", ExplicitScore.near(limit, fast))
+        }
     }
 
     @Test fun joinsNewStepsToTheOldWeights() {

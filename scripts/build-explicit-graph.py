@@ -8,7 +8,7 @@ code rejects this model for two reasons: some steps use five dimensions, and som
 1025 patches of one photo as 1025 separate photos. This writes a new description that does
 the same arithmetic without either. The weights are not touched and not included, so the
 asset is small. PhotoSort joins it to the weights in the file it already has and checks the
-SHA-256 of the result (ModelFiles.kt).
+SHA-256 of the result (FastExplicit.kt).
 
 The script then runs both versions and stops unless every answer is the same.
 """

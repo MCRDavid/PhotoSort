@@ -48,12 +48,13 @@ certificate is compromised.
 
 Both big models use the graphics chip only when it proves itself on that phone: right on test
 pictures, faster than the processor, and matching it on the first photos of each scan, on one
-in fifty after that, and on every explicit score between 0.05 and 0.95. One wrong answer and
+in fifty after that, and on every explicit score near your limit (0.18 to 0.82 when it is 0.5). One wrong answer and
 the processor takes over. Settings shows which was used, and why.
 
 The explicit check as published cannot run there, so PhotoSort rearranges its steps on the
 phone, keeping the same weights: see `scripts/build-explicit-graph.py`. The result must match a
-fixed SHA-256.
+fixed SHA-256. The two chips differ slightly, because the processor rounds to 8 bits as it goes:
+by up to 0.015 on 89 public photos. The graphics chip is the more exact one.
 
 ## Names and groups
 
