@@ -14,11 +14,11 @@ import kotlin.math.ln
  * description of the steps, which scripts/build-explicit-graph.py writes.
  */
 object FastExplicit {
-    const val NAME = "nsfw_image_detector_int8_gpu2.tflite"
+    const val NAME = "nsfw_image_detector_int8_gpu3.tflite"
     /** Made by earlier versions, and no longer needed. */
-    const val OLD_NAME = "nsfw_image_detector_int8_gpu.tflite"
+    val OLD_NAMES = listOf("nsfw_image_detector_int8_gpu.tflite", "nsfw_image_detector_int8_gpu2.tflite")
     const val WEIGHTS_AT = 1_479_152L
-    const val SHA256 = "16fe9d155481153f4b0aa05bd3274b196a15c15035f04f4b0638ce34c5a0f018"
+    const val SHA256 = "56899f45e83e42f628a0988545140b4630d9b6abf784dd7d707a016fb38a81eb"
 
     fun build(original: File, steps: InputStream, target: File) {
         val head = GZIPInputStream(steps).use { it.readBytes() }

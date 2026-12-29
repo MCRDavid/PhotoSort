@@ -6,8 +6,8 @@ Needs: ai-edge-litert, flatbuffers, numpy.
 A .tflite file holds a description of the steps, then the weights. LiteRT's graphics chip
 code rejects this model for two reasons: some steps use five dimensions, and some treat the
 1025 patches of one photo as 1025 separate photos. This writes a new description that does
-the same arithmetic without either, and keeps the numbers inside it small enough for 16 bits. The weights are not touched and not included, so the
-asset is small. PhotoSort joins it to the weights in the file it already has and checks the
+the same arithmetic without either, and keeps the numbers inside it to sizes that 16 bits can
+hold. The weights are not touched and not included, so the asset is small. PhotoSort joins it to the weights in the file it already has and checks the
 SHA-256 of the result (FastExplicit.kt).
 
 The script then runs both versions and stops unless every answer is the same.
@@ -86,16 +86,24 @@ for o in g.operators:
     elif k=='FULLY_CONNECTED' and len(T[o.inputs[0]].shape)>2: o.builtinOptions.keepNumDims=True
     keep.append(o)
 g.operators=keep; print(len(keep),collections.Counter(map(opn,keep)))
-# 3. keep numbers small enough for 16 bits (65,504 at most), which is twice as quick.
-# Evening out the values squares them, and the squares reach 500,000. Dividing by 8 first keeps
-# them under 8,000, and the step cancels the division out again.
-SHRINK = 0.125
+# 3. keep numbers inside what 16 bits can hold, which is twice as quick.
+# The most is 65,504, and graphics chips may round anything under 0.00006 to zero. 37 steps even
+# out the values by squaring them and dividing by the average square. In some the squares reached
+# 500,000. In one the average was as low as 0.0001, too small to be shrunk with the rest: zero
+# there makes every answer unusable. So each step has its own scale, chosen from the numbers seen
+# in 20 photos. A power of two changes no digits, and the step cancels it out again.
+SCALE = dict.fromkeys((2, 27, 28, 30, 31, 33, 34), 0.125) | dict.fromkeys((18, 19, 21, 22, 24, 25, 32, 36), 0.25) | {35: 2.0}
 made = {t: o for o in keep for t in o.outputs}
-shrink = newconst(np.array([SHRINK], np.float32), "shrink", F32)
+scales = {v: newconst(np.array([v], np.float32), "scale", F32) for v in set(SCALE.values())}
 before = {}
+steps = 0
 for o in keep:
     if opn(o) != "RSQRT":
         continue
+    steps += 1
+    if steps - 1 not in SCALE:
+        continue
+    by = SCALE[steps - 1]
     add = made[o.inputs[0]]
     spread, tiny = [(i, j) for i, j in (add.inputs, add.inputs[::-1]) if const(j)][0]
     square = made[made[spread].inputs[0]]
@@ -105,16 +113,16 @@ for o in keep:
     scale = [q for q in keep if o.outputs[0] in q.inputs]
     (last,) = [q for q in keep if opn(q) == "MUL" and x in q.inputs and any(i in (*scale[0].outputs, o.outputs[0]) for i in q.inputs)]
     t = S.TensorT()
-    t.shape, t.type, t.buffer, t.name = np.array(T[x].shape, np.int32), F32, 0, b"shrunk;%d" % len(before)
+    t.shape, t.type, t.buffer, t.name = np.array(T[x].shape, np.int32), F32, 0, b"scaled;%d" % (steps - 1)
     T.append(t)
     q = S.OperatorT()
-    q.opcodeIndex, q.inputs, q.outputs = code_for(B.MUL), [x, shrink], [len(T) - 1]
+    q.opcodeIndex, q.inputs, q.outputs = code_for(B.MUL), [x, scales[by]], [len(T) - 1]
     q.builtinOptionsType, q.builtinOptions = S.BuiltinOptions.MulOptions, S.MulOptionsT()
     before[id(mean)] = q
     for z in (mean, square, last):
         z.inputs = [len(T) - 1 if i == x else i for i in z.inputs]
-    add.inputs = [spread, newconst(val(tiny, np.float32).reshape(T[tiny].shape) * np.float32(SHRINK**2), "tiny", F32)]
-assert len(before) == 37
+    add.inputs = [spread, newconst(val(tiny, np.float32).reshape(T[tiny].shape) * np.float32(by**2), "tiny", F32)]
+assert steps == 37 and len(before) == len(SCALE)
 keep = [z for o in keep for z in ([before[id(o)]] if id(o) in before else []) + [o]]
 g.operators = keep
 # 4. leave out what nothing uses

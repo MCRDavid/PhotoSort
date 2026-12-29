@@ -129,7 +129,7 @@ internal class FastModel(
     /** Photos in a row that must match before any answer is used without a check. */
     private var proof = UNPROVEN
     private var unchecked = false
-    private val key = "gpu5_$name"
+    private val key = "gpu6_$name"
     @Volatile private var way: Way? = null
     val on get() = if (gpu != null) "GPU" else "CPU"
 

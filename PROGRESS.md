@@ -26,8 +26,13 @@ explicit check catches explicit photos (only harmless samples are used here).
   the steps with the same weights. Answers were identical on 15 test pictures, it is quicker on a
   processor too, and a software graphics chip accepts all of it. Not yet timed on the phone.
 - Quick 16-bit way for the explicit check: the numbers that were too big all came from squaring
-  inside its 37 normalising steps. Dividing by 8 first keeps them under 8,000 (from 500,000) and
-  changes no answer. Simulated in 16 bits, 18 of 18 pictures now match. Not yet tried on the phone.
+  inside its 37 normalising steps. First try, dividing all 37 by 8: on the phone every quick answer
+  was unusable, because one step works with numbers so small that the chip rounded them to zero.
+  Second try: each step has its own scale. The simulation now rounds tiny numbers to zero too, and
+  repeats both phone results (the original mostly right, the first try never). With the second try
+  53 of 53 pictures match. Not yet tried on the phone.
+- PR 5 phone timing (112 photos): 869 ms each, but 30 of them were also run on the processor to
+  prove the chip, which adds about 170 ms to the average.
 - Fourth phone timing (113 photos): 714 ms each, both big models on the graphics chip. The chip
   test on the phone: explicit check 302 ms the exact way against 696, right on 30 of 30 photos.
   The quick way was wrong on 6 of 30, so scores from the version that used it are worked out
