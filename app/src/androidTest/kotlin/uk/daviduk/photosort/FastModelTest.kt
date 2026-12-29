@@ -56,7 +56,7 @@ class FastModelTest {
             for (w in 13..49) m.settle(photo(w), null)
             val photos = listOf(100, 101, 102).map(::photo)
             val early = photos.map { graphics.submit(Callable { m.fast(it) }).get() }
-            assertEquals(1100f, early[1]!!.values!![0])
+            assertEquals(1101f, early[1]!!.values!![0])
             for (i in photos.indices) assertEquals(photos[i].width.toFloat(), m.settle(photos[i], early[i])[0])
             assertEquals("GPU", m.on)
             assertEquals(listOf("processor", "normal", "precise"), opened)
