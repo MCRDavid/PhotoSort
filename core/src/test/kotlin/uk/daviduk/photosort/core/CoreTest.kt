@@ -5,6 +5,8 @@ import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.Random
+import kotlin.math.abs
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -71,11 +73,43 @@ class CoreTest {
         val build = InstalledBuild("1.0.9", "def", false, "pr-3")
         assertNotNull(UpdateDecision.decide(test, UpdateTarget.PHOTOSORT, build))
         assertNull(UpdateDecision.decide(test, UpdateTarget.PHOTOSORT, build.copy(commit = "ABC")))
+        // PhotoSort not installed yet.
+        assertNotNull(UpdateDecision.decide(test, UpdateTarget.PHOTOSORT, build.copy(versionName = "0", commit = "")))
+        assertNotNull(UpdateDecision.decide(stable, UpdateTarget.PHOTOSORT, release.copy(versionName = "0")))
         assertNull(UpdateDecision.decide(test, UpdateTarget.PHOTOSORT, release))
     }
 
     @Test fun apkWithoutPublishedHashIsIgnored() {
         assertNull(ReleaseParser.parse(releasesJson("v2.0.0", false, "main", "")).single().apk(UpdateTarget.PHOTOSORT))
+    }
+
+    @Test fun explicitScoresFromTwoChipsAreComparedFairly() {
+        for ((a, b) in listOf(0.5f to 0.6f, 0.0002f to 0.02f, 0.99f to 0.98f)) assertTrue("$a $b", ExplicitScore.agree(a, b))
+        for ((a, b) in listOf(0.02f to 0.5f, 0.05f to 0.3f, 0.95f to 0.5f, 0f to 1f, Float.NaN to 0.1f)) {
+            assertFalse("$a $b", ExplicitScore.agree(a, b)); assertFalse("$b $a", ExplicitScore.agree(b, a))
+        }
+        for (s in listOf(0.3f, 0.5f, 0.75f, Float.NaN)) assertTrue("$s", ExplicitScore.near(0.5f, s))
+        for (s in listOf(0.001f, 0.1f, 0.9f)) assertFalse("$s", ExplicitScore.near(0.5f, s))
+        // Whatever the limit, a score taken from the graphics chip alone cannot be on the wrong side of it.
+        for (limit in listOf(0.05f, 0.3f, 0.5f, 0.95f)) for (i in 1 until 1000) for (j in 1 until 1000 step 7) {
+            val fast = i / 1000f; val exact = j / 1000f
+            if ((fast >= limit) != (exact >= limit) && abs(fast - exact) > 0.03f && ExplicitScore.agree(fast, exact)) assertTrue("$limit $fast $exact", ExplicitScore.near(limit, fast))
+        }
+    }
+
+    @Test fun joinsNewStepsToTheOldWeights() {
+        val dir = java.nio.file.Files.createTempDirectory("fx").toFile()
+        val old = File(dir, "old").apply { writeBytes(ByteArray(1000) { (it % 251).toByte() }) }
+        val head = ByteArray(80) { 7 }
+        val want = head.copyOf(100) + old.readBytes().drop(100)
+        val sha = VerifiedCopy.hex(MessageDigest.getInstance("SHA-256").digest(want))
+        val target = File(dir, "new")
+        FastExplicit.join(old, head, 100, target, sha)
+        assertArrayEquals(want, target.readBytes())
+        target.delete()
+        old.appendBytes(byteArrayOf(1))
+        assertThrows(java.io.IOException::class.java) { FastExplicit.join(old, head, 100, target, sha) }
+        assertFalse(target.exists())
     }
 
     // Moves
@@ -92,12 +126,24 @@ class CoreTest {
     // Places
 
     @Test fun namesPlacesOffline() {
-        val places = Places.load(File("../app/src/main/assets/places.tsv.gz").inputStream())
+        val places = Places.load(File("../app/src/main/assets/places.bin").inputStream())
         assertEquals("GB", places.nearest(53.4808, -2.2426)!!.country)
         assertEquals("Manchester", places.nearest(53.4808, -2.2426)!!.name)
         assertEquals("DE", places.nearest(52.52, 13.405)!!.country)
         assertEquals("FJ", places.nearest(-17.79, 177.42)!!.country)
         assertNull(places.nearest(0.0, 0.0)); assertNull(places.nearest(45.0, -40.0)); assertNull(places.nearest(999.0, 1.0))
+    }
+
+    // Names
+
+    @Test fun namesSubjectsOnlyWhenClear() {
+        val subjects = Subjects.load(File("../app/src/main/assets/subjects.bin").inputStream())
+        assertTrue(subjects.size > 150)
+        val lines = File("../scripts/subjects.txt").readLines().filter { it.isNotBlank() && !it.startsWith("#") }
+        assertEquals("run scripts/build-subjects.py", lines.size, subjects.size)
+        for (l in lines) assertNull(l, MovePlanner.folderNameProblem(l.substringBefore(" | ")))
+        val nothing = List(5) { Vectors.normalise(noise(768)) }
+        assertNull(subjects.clear(nothing)); assertNull(subjects.clear(emptyList())); assertTrue(subjects.ideas(emptyList()).isEmpty())
     }
 
     // Grouping
@@ -119,7 +165,7 @@ class CoreTest {
     }
 
     @Test fun splitGivesAtLeastTwoParts() {
-        val a = noise(); val b = near(a, 0.5f)
+        val a = noise(); val b = noise().mapIndexed { i, x -> a[i] + 0.5f * x }.toFloatArray()
         val parts = PhotoClusterer.split(List(10) { near(if (it < 5) a else b, 0.1f) }, 0.5f)
         assertEquals(setOf((0..4).toList(), (5..9).toList()), parts.toSet())
         assertTrue(PhotoClusterer.cluster(emptyList()).isEmpty())

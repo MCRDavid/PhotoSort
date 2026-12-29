@@ -152,7 +152,7 @@ class FolderMatcher(
             Scored(
                 doubleArrayOf(
                     1.0,
-                    ((knn[f] - 0.75) * 10).coerceIn(-3.0, 3.0),
+                    ((knn[f] - 0.70) * 10).coerceIn(-3.0, 3.0),
                     ((average - 0.70) * 10).coerceIn(-3.0, 3.0),
                     (lead * 10.0).coerceIn(-3.0, 3.0),
                     face, geo, time, rejected,

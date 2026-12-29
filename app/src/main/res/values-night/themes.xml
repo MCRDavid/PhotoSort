@@ -1,0 +1,6 @@
+<resources>
+    <style name="Theme.PhotoSort" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/launch_background</item>
+    </style>
+    <color name="launch_background">#101413</color>
+</resources>

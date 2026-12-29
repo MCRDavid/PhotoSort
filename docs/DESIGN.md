@@ -44,6 +44,31 @@ certificate is compromised.
    reflects how well it does on your folders. Corrections are used as extra examples.
 6. No strong match: grouped by similarity into proposed new groups.
 
+## Graphics chip
+
+Both big models use the graphics chip only when it proves itself on that phone: right on test
+pictures, faster than the processor, and matching it on the first photos of each scan, on one
+in fifty after that, and on every explicit score near your limit (0.18 to 0.82 when it is 0.5). One wrong answer
+rules out that way of using the chip. The next, more exact way gets a turn, and after the last
+one the processor does everything. The explicit check never uses the quick 16-bit way: numbers
+inside it reach 500,000, and 16 bits stop at 65,504. Settings can also run a test of every way. Settings shows which was used, and why.
+
+The explicit check as published cannot run there, so PhotoSort rearranges its steps on the
+phone, keeping the same weights: see `scripts/build-explicit-graph.py`. The result must match a
+fixed SHA-256. The two chips differ slightly, because the processor rounds to 8 bits as it goes:
+by up to 0.015 on 89 public photos. The graphics chip is the more exact one.
+
+## Names and groups
+
+Suggested names use what most of the photos share: a person you named, or a subject; then
+the place and month. Subjects ("Beach", "Receipts") come from a fixed list in
+`scripts/subjects.txt`. A computer turned each one into a vector with SigLIP 2's text half, and
+only those vectors are in the app. A name is used by itself only when it clearly fits;
+otherwise it is just offered as an idea. Private photos never get name ideas.
+
+Groups you make, rename, merge or change are kept as they are by later scans. Merged people
+are pinned together. The latest decision about a face replaces earlier ones.
+
 ## Moves
 
 A move is a rename on the same storage, so the bytes, dates and EXIF do not change. Each

@@ -6,14 +6,81 @@ Newest first. Read this and [docs/DESIGN.md](docs/DESIGN.md) before starting wor
 
 | Part | State |
 | --- | --- |
-| Foundations: two apps, build checks, licences | In progress |
-| Stage 1: scan and suggest | To do |
-| Stage 2: review and corrections | To do |
-| Stage 3: approved moves and undo | To do |
-| PhotoSort Updater | To do |
-| Emulator tests in GitHub Actions | To do |
+| Foundations: two apps, build checks, licences | Built, guards tested |
+| Stage 1: scan and suggest | Built, passes on the emulator |
+| Stage 2: review and corrections | Built, passes on the emulator |
+| Stage 3: approved moves and undo | Built, passes on the emulator |
+| PhotoSort Updater: models | Built, passes on the emulator |
+| PhotoSort Updater: app updates | Built, signing key set, needs a phone to test |
+| Workflows: build, emulator, release | Build and emulator run; release not tried |
+
+Not tested anywhere yet: the phone's GPU, real speed, Shizuku installs, and whether the
+explicit check catches explicit photos (only harmless samples are used here).
 
 ## Log
+
+### 28 December 2026
+- Second phone timing (203 photos): 1407 ms each. Similarity now runs on the graphics chip (47 ms
+  against 254). The explicit check could not: its steps use five dimensions and treat patches as
+  separate photos, which LiteRT's graphics code rejects. scripts/build-explicit-graph.py rewrites
+  the steps with the same weights. Answers were identical on 15 test pictures, it is quicker on a
+  processor too, and a software graphics chip accepts all of it. Not yet timed on the phone.
+- Fourth phone timing (113 photos): 714 ms each, both big models on the graphics chip. The chip
+  test on the phone: explicit check 302 ms the exact way against 696, right on 30 of 30 photos.
+  The quick way was wrong on 6 of 30, so scores from the version that used it are worked out
+  again once. The chip now starts on the next photos while the processor finishes the last one.
+  The screen is never kept on, by the owner's choice; timings show open and background apart.
+- Third phone timing (103 photos): 901 ms each. The graphics chip now accepts the explicit check
+  but was wrong on a real photo, so the processor took over. A simulation shows why: the quick
+  16-bit way overflows (2 of 14 pictures wrong, though all 3 test pictures were right), while the
+  exact way agreed on all 14. The explicit check now uses only the exact way, and a wrong answer
+  moves on to the next way. Settings has a graphics chip test whose result can be copied.
+- The emulator's lock test found a real gap: leaving PhotoSort and coming straight back could skip
+  the lock, because Android had only paused the app, not stopped it. It now locks when paused.
+- Faster checks on GitHub: pull requests now keep their build cache (before, every run started
+  from nothing), tests and lint run beside the APK build, and the models are kept between runs.
+- First report from a real phone: a scan estimated 900 minutes. The time per photo and number of
+  photos are not known yet. Stopping a scan now still gives suggestions for the photos done, and
+  a long scan keeps the phone awake past 12 hours.
+- Name ideas now put the known
+  place and month before less likely subjects.
+- The Updater can fetch PhotoSort when it is missing. A first version asked for Android's
+  "install unknown apps" permission and Play Protect blocked it as harmful on a real phone, so
+  that permission is gone and the build now refuses it. With Shizuku the Updater installs in one
+  tap; without it, the checked file goes to Downloads for the user to open.
+- First phone timing (S23 Ultra, 107 photos): 1476 ms each, of which explicit check 959 and
+  similarity 364 on the processor. Why the graphics chip was turned down is not known: the old
+  version did not record it. (OpenCL was already declared by LiteRT's own manifest, so that was
+  not the cause.) The app now tries three ways of using it, keeps one only if it is right and
+  faster, checks it against the processor during scans, and shows the reason if none works.
+  Photos are also opened ahead. Not yet timed on the phone.
+- The signing key is set up. Both test APKs for pull request 4 were published and checked.
+- Added, by request: name ideas for groups and folders (also from what the photos show), making
+  your own groups, adding photos most alike first, moving or taking out photos, merging several
+  groups, merging any people (most alike first), and grouping a person's photos.
+- Subject names checked on 240 public photos: 9 of 10 subjects got a fitting best guess (parachutes
+  came out as balloons), and mixed groups scored too low to be named.
+
+### 27 December 2026 (later)
+- Both apps compile. Adding INTERNET, or ONNX Runtime 1.29.0, to PhotoSort fails the build as intended.
+- Set defaults using 240 public photos (Imagenette, 10 subjects). Group similarity went from 0.80
+  to 0.68: at 0.80 only 34 of 120 photos were grouped, at 0.68 it was 87, with no mixed groups.
+  For subjects with a folder, the right folder came first every time and 68% passed the strong
+  match limit. No subject without a folder passed it. These subjects are far easier to tell
+  apart than a real camera roll, so expect lower figures on real photos.
+- First emulator run: all five move and undo tests passed. The rest were blocked by the emulator's
+  own launcher freezing and covering the apps. The test script now deals with that.
+- Second emulator run (stopped early): the Updater's real download, PhotoSort's own checks and all
+  four models work. Fixed a real fault it found: place names could not be opened on the phone,
+  because the build renames .gz assets.
+- Third emulator run: the lock and screenshot block pass. Scans with a location failed on Android 15
+  and older, because of a call that needs Android 16. Fixed, and the build now runs Android's lint,
+  which catches that kind of fault. Emulator speed was 2.5 s a photo on CPU, mostly the explicit
+  check. This says little about the phone.
+- Fourth emulator run: the full journey passes on screen (scan, suggestion, approve, confirm, move,
+  undo, group, private queue, settings). One scan test failed because the test itself was wrong
+  about a photo that stops being private; it now checks the intended behaviour.
+- One signing key for both apps and all builds, used only in a separate publish job.
 
 ### 27 December 2026
 - Checked the four models: all download and match the SHA-256 values in the brief.
