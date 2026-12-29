@@ -135,6 +135,8 @@ class Scanner(private val db: Db, private val settings: Settings, private val so
             try { openEngines().use { engines ->
                 checkAgain(engines, cancelled, waitIfHot, report)
                 fun work(list: List<Pair<Photo, Role>>, stage: String, privateLook: ((Photo) -> Boolean)?) {
+                    if (list.isEmpty() || cancelled()) return
+                    report(ScanProgress(stage, done, total, timing, note = proving(engines), looks = looks.toList()))
                     val waiting = ArrayDeque<Future<Opened>>()
                     var next = 0
                     try {

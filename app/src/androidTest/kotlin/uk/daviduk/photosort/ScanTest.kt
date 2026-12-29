@@ -114,6 +114,9 @@ class ScanTest {
         }
         assertTrue("no time left was shown", reports.any { it.left != null && it.summary.endsWith(" left") })
         assertTrue("${db.setting("stages")}", db.setting("stages")!!.contains("Checking photos to sort"))
+        // Every photo is counted, the first of each stage too.
+        val stages = db.setting("stages")!!
+        assertTrue(stages, Regex("Learning from your folders: \\d+ s, 8 done").containsMatchIn(stages))
         // The live details show 8 ordinary photos, and only words for the 5 private ones.
         val looks = reports.flatMap { it.looks }.distinct()
         assertEquals(looks.joinToString { it.line }, listOf(8, 5), listOf(looks.count { it.preview != null }, looks.count { it.isPrivate }))

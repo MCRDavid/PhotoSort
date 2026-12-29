@@ -11,6 +11,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -214,10 +215,10 @@ private fun ModelsPanel(app: PhotoSortApp, missing: List<ModelFile>, importing: 
 private fun ScanDetails(scan: uk.daviduk.photosort.scan.ScanProgress) = Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
     val context = LocalContext.current
     val newest = scan.looks.firstOrNull()
-    when {
-        newest?.preview != null -> Image(newest.preview.asImageBitmap(), "The photo just checked", Modifier.height(180.dp))
-        newest != null -> Quiet("Private photo, not shown")
-        scan.total > 0 && scan.stage.contains("photos to sort") -> Quiet("The next photo will show here.")
+    // Always the same height, so the screen does not jump from photo to photo.
+    if (newest != null) Box(Modifier.fillMaxWidth().height(180.dp), Alignment.CenterStart) {
+        if (newest.preview == null) Quiet("Private photo, not shown")
+        else Image(newest.preview.asImageBitmap(), "The photo just checked", Modifier.fillMaxSize(), Alignment.CenterStart)
     }
     val t = scan.timing
     val lines = buildList {
