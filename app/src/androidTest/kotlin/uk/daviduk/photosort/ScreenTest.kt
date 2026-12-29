@@ -141,7 +141,8 @@ class ScreenTest {
         find("Explicit check limit"); picture("settings")
         reach("Graphics chip"); reach("Copy").click(); picture("timings")
         reach("Start test").click()
-        find("Copy test result", 240_000)
+        // The result is long, so its Copy button can start below the screen.
+        find("Finished", 240_000); reach("Copy test result").click(); picture("chip-test")
         val chip = app.db.setting(uk.daviduk.photosort.engine.ChipTest.RESULT)!!
         android.util.Log.i("PhotoSortTest", chip.replace("\n", " | "))
         assertTrue(chip, chip.endsWith("Finished"))
