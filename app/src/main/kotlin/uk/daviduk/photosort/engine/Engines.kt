@@ -119,13 +119,17 @@ internal class FastModel(
     /** Two answers in a few words, for Settings. */
     private val brief: (FloatArray, FloatArray) -> String,
     private val unsure: (FloatArray) -> Boolean = { false },
-    private val ways: List<Way> = WAYS,
+    /** Called when a way is found wrong after some of its answers were used without a check. */
+    private val onDoubt: () -> Unit = {},
 ) : AutoCloseable {
     private val cpu = lazy { open(null) }
     // Set by the scan and read by the graphics thread.
     @Volatile private var gpu: Runner? = null
     private var runs = 0
-    private val key = "gpu4_$name"
+    /** Photos in a row that must match before any answer is used without a check. */
+    private var proof = UNPROVEN
+    private var unchecked = false
+    private val key = "gpu5_$name"
     @Volatile private var way: Way? = null
     val on get() = if (gpu != null) "GPU" else "CPU"
 
@@ -151,18 +155,22 @@ internal class FastModel(
         val pictures = PICTURES.map(::testPicture)
         val right = pictures.map(::slow)
         val slowMs = quickest { slow(pictures[0]) }
-        for (way in ways) {
+        for (way in WAYS) {
             val ruledOut = db.setting("${key}_out_${way.title}")
             if (!ruledOut.isNullOrEmpty()) { problems += "${way.title}: $ruledOut"; continue }
             var model: Runner? = null
             val problem = try {
                 model = onGraphics { open(way) }
                 val loaded = model
-                if (!pictures.indices.all { same(onGraphics { loaded.run(pictures[it], mean, std) }, right[it]) }) "wrong answers"
+                if (!pictures.indices.all { same(onGraphics { loaded.run(pictures[it], mean, std) }, right[it]) }) {
+                    "wrong answers".also { db.setSetting("${key}_out_${way.title}", it) }
+                }
                 else {
                     val ms = quickest { onGraphics { loaded.run(pictures[0], mean, std) } }
                     if (ms < slowMs) {
                         this.way = way
+                        // Trust belongs to the way that earned it, not to the chip.
+                        proof = if (db.setting("${key}_proven") == way.title) PROVEN else UNPROVEN
                         gpu = loaded
                         db.setSetting("${key}_way", "${way.title}, $ms ms against $slowMs")
                         return
@@ -212,10 +220,14 @@ internal class FastModel(
             return slow(photo)
         }
         runs++
-        if (runs == FIRST) db.setSetting(key, "yes")
-        if (runs > FIRST && runs % EVERY != 0 && fast.values.all { it.isFinite() } && !unsure(fast.values)) return fast.values
+        if (runs == PROVEN) db.setSetting(key, "yes")
+        if (runs > proof && runs % EVERY != 0 && fast.values.all { it.isFinite() } && !unsure(fast.values)) {
+            unchecked = true
+            return fast.values
+        }
         val sure = slow(photo)
         if (!same(fast.values, sure)) tryNextWay("wrong on a photo, ${brief(fast.values, sure)}")
+        else if (runs == UNPROVEN) way?.let { db.setSetting("${key}_proven", it.title) }
         return sure
     }
 
@@ -230,7 +242,9 @@ internal class FastModel(
         way?.let { db.setSetting("${key}_out_${it.title}", why) }
         dropGpu()
         runs = 0
-        // Reaching here means the app did not crash, so this does not count as a failed try.
+        if (unchecked) onDoubt()
+        unchecked = false
+        // Not a failed try, because the app did not crash.
         db.setSetting(key, "yes")
         start()
     }
@@ -246,10 +260,12 @@ internal class FastModel(
         // Quickest first. The last lets the processor do the parts the graphics chip cannot.
         val WAYS = listOf(
             Way("normal", CompiledModel.GpuOptions.Precision.DEFAULT, Accelerator.GPU),
+            Way("balanced", CompiledModel.GpuOptions.Precision.FP16_WITH_FP32_ACCUM, Accelerator.GPU),
             Way("precise", CompiledModel.GpuOptions.Precision.FP32, Accelerator.GPU),
             Way("shared", CompiledModel.GpuOptions.Precision.FP32, Accelerator.GPU, Accelerator.CPU),
         )
-        private const val FIRST = 10
+        private const val PROVEN = 10
+        private const val UNPROVEN = 30
         private const val EVERY = 50
         val PICTURES = 1..3
 
@@ -277,9 +293,7 @@ class Engines(store: ModelStore, db: Db) : AutoCloseable {
         brief = { a, b -> "%.3f against %.3f".format(a[2] + a[3], b[2] + b[3]) },
         // Only a clear yes or no is taken from the graphics chip.
         unsure = { it.size != 4 || ExplicitScore.near(limit, it[2] + it[3]) },
-        // Numbers inside this model reach 500,000. The quick way holds them in 16 bits, which stop
-        // at 65,504: the test pictures come out right, but some real photos do not.
-        ways = FastModel.WAYS.filter { it.precision == CompiledModel.GpuOptions.Precision.FP32 },
+        onDoubt = { db.setSetting(RECHECK, "needed") },
     )
     private val similarity = FastModel(
         "similarity", db, opener(store.file(ModelFiles.SIMILARITY), 224), graphics, HALF, HALF,
@@ -387,6 +401,8 @@ class Engines(store: ModelStore, db: Db) : AutoCloseable {
         private fun opener(file: File, side: Int): (Way?) -> Runner = { way ->
             if (way == null) ImageModel(file, side, Accelerator.CPU) else ImageModel(file, side, *way.chips, precision = way.precision)
         }
+        /** "needed" when explicit scores must be worked out again. See Scanner. */
+        const val RECHECK = "recheck"
         internal val WAYS get() = FastModel.WAYS
         internal fun testPictures() = FastModel.PICTURES.map(FastModel::testPicture)
         internal fun likeness(a: FloatArray, b: FloatArray) = Vectors.dot(Vectors.normalise(a.copyOf()), Vectors.normalise(b.copyOf()))

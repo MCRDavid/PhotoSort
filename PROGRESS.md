@@ -25,6 +25,9 @@ explicit check catches explicit photos (only harmless samples are used here).
   separate photos, which LiteRT's graphics code rejects. scripts/build-explicit-graph.py rewrites
   the steps with the same weights. Answers were identical on 15 test pictures, it is quicker on a
   processor too, and a software graphics chip accepts all of it. Not yet timed on the phone.
+- Quick 16-bit way for the explicit check: the numbers that were too big all came from squaring
+  inside its 37 normalising steps. Dividing by 8 first keeps them under 8,000 (from 500,000) and
+  changes no answer. Simulated in 16 bits, 18 of 18 pictures now match. Not yet tried on the phone.
 - Fourth phone timing (113 photos): 714 ms each, both big models on the graphics chip. The chip
   test on the phone: explicit check 302 ms the exact way against 696, right on 30 of 30 photos.
   The quick way was wrong on 6 of 30, so scores from the version that used it are worked out
