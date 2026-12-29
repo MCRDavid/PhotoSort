@@ -1,6 +1,7 @@
 package uk.daviduk.photosort
 
 import android.app.Application
+import android.content.pm.PackageManager
 import android.media.MediaScannerConnection
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -30,6 +31,13 @@ class PhotoSortApp : Application() {
         Mover(db) { paths -> MediaScannerConnection.scanFile(this, paths.toTypedArray(), null, null) }
     }
 
+    /** Which build this is, such as "pr-6 995d468". Kept with timings, so results are never mixed up. */
+    val build by lazy {
+        val meta = packageManager.getApplicationInfo(packageName, PackageManager.ApplicationInfoFlags.of(PackageManager.GET_META_DATA.toLong())).metaData
+        val commit = meta?.getString("photosort.commit").orEmpty().removePrefix("sha-").take(7)
+        "${meta?.getString("photosort.source") ?: BuildConfig.VERSION_NAME} $commit".trim()
+    }
+
     val actions by lazy { Actions(this) }
 
     /** One job at a time, so a move and a scan can never overlap. */
@@ -53,7 +61,7 @@ class PhotoSortApp : Application() {
         if (chipTest.value != null || scan.value != null) return
         chipTest.value = "Starting"
         scope.launch(work) {
-            try { ChipTest(models, db) { chipTest.value = it }.run() }
+            try { ChipTest(models, db, build) { chipTest.value = it }.run() }
             catch (e: Throwable) { db.setSetting(ChipTest.RESULT, db.setting(ChipTest.RESULT).orEmpty() + "\nStopped: ${e.javaClass.simpleName}") }
             finally { chipTest.value = null; changed() }
         }

@@ -95,6 +95,7 @@ class Scanner(private val db: Db, private val settings: Settings, private val so
         cancelled: () -> Boolean,
         waitIfHot: () -> Unit = {},
         onScreen: () -> Boolean = { true },
+        build: String = "",
         progress: (ScanProgress) -> Unit,
     ) {
         val stages = Stages(progress)
@@ -177,7 +178,7 @@ class Scanner(private val db: Db, private val settings: Settings, private val so
         sorter.regroupPeople(step)
         report(ScanProgress("Getting ready to suggest", timing = timing))
         sorter.refresh(train = true, step)
-        db.setSetting("stages", stages.end())
+        db.setSetting("stages", listOf("PhotoSort $build", stages.end()).joinToString("\n").trim())
         progress(ScanProgress("Finished", done, total, timing))
     }
 

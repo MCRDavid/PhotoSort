@@ -162,7 +162,7 @@ fun SettingsScreen(app: PhotoSortApp, back: () -> Unit) {
             item {
                 Panel {
                     Text("About", style = MaterialTheme.typography.titleMedium)
-                    Quiet("PhotoSort ${BuildConfig.VERSION_NAME}, GPL-3.0. Everything runs on this phone, and the app has no internet permission.")
+                    Quiet("PhotoSort ${BuildConfig.VERSION_NAME} (${app.build}), GPL-3.0. Everything runs on this phone, and the app has no internet permission.")
                     ModelFiles.ALL.forEach { Quiet("${it.title}: ${it.licence}") }
                     Quiet("Face grouping is based on ReFra by IacobIacob01, Apache-2.0.")
                     Quiet("LiteRT and OpenCV: Apache-2.0. Place names: GeoNames, CC BY 4.0.")
