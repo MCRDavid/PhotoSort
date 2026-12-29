@@ -10,6 +10,7 @@ import java.util.concurrent.Callable
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.Future
 import org.opencv.android.OpenCVLoader
 import org.opencv.android.Utils
 import org.opencv.core.CvType
@@ -25,12 +26,17 @@ import uk.daviduk.photosort.data.Db
 import uk.daviduk.photosort.data.Face
 import uk.daviduk.photosort.data.Settings
 
+/** Turns a photo into a list of numbers. */
+internal interface Runner : AutoCloseable {
+    fun run(photo: Bitmap, mean: FloatArray, std: FloatArray): FloatArray
+}
+
 /** One LiteRT model with one image in and one list of numbers out. */
 internal class ImageModel(
     file: File, private val side: Int, vararg accelerators: Accelerator,
     precision: CompiledModel.GpuOptions.Precision = CompiledModel.GpuOptions.Precision.DEFAULT,
     threads: Int = THREADS,
-) : AutoCloseable {
+) : Runner {
     private val model: CompiledModel
     private val input: List<TensorBuffer>
     private val output: List<TensorBuffer>
@@ -47,7 +53,7 @@ internal class ImageModel(
     }
 
     /** Squashes the whole photo to a square, as both models were trained to expect. */
-    fun run(photo: Bitmap, mean: FloatArray, std: FloatArray): FloatArray {
+    override fun run(photo: Bitmap, mean: FloatArray, std: FloatArray): FloatArray {
         val square = shrink(photo, side)
         square.getPixels(pixels, 0, side, 0, 0, side, side)
         if (square !== photo) square.recycle()
@@ -103,8 +109,10 @@ internal class ImageModel(
 /** A way of using the graphics chip. */
 internal class Way(val title: String, val precision: CompiledModel.GpuOptions.Precision, vararg val chips: Accelerator)
 
-private class FastModel(
-    private val file: File, private val side: Int, private val name: String, private val db: Db,
+internal class FastModel(
+    name: String, private val db: Db,
+    /** Opens the model one [Way], or on the processor for null. */
+    private val open: (Way?) -> Runner,
     private val graphics: ExecutorService,
     private val mean: FloatArray, private val std: FloatArray,
     private val same: (FloatArray, FloatArray) -> Boolean,
@@ -113,11 +121,12 @@ private class FastModel(
     private val unsure: (FloatArray) -> Boolean = { false },
     private val ways: List<Way> = WAYS,
 ) : AutoCloseable {
-    private val cpu = lazy { ImageModel(file, side, Accelerator.CPU) }
-    private var gpu: ImageModel? = null
+    private val cpu = lazy { open(null) }
+    // Set by the scan and read by the graphics thread.
+    @Volatile private var gpu: Runner? = null
     private var runs = 0
     private val key = "gpu4_$name"
-    private var way: Way? = null
+    @Volatile private var way: Way? = null
     val on get() = if (gpu != null) "GPU" else "CPU"
 
     init { start() }
@@ -145,16 +154,16 @@ private class FastModel(
         for (way in ways) {
             val ruledOut = db.setting("${key}_out_${way.title}")
             if (!ruledOut.isNullOrEmpty()) { problems += "${way.title}: $ruledOut"; continue }
-            var model: ImageModel? = null
+            var model: Runner? = null
             val problem = try {
-                model = onGraphics { ImageModel(file, side, *way.chips, precision = way.precision) }
+                model = onGraphics { open(way) }
                 val loaded = model
                 if (!pictures.indices.all { same(onGraphics { loaded.run(pictures[it], mean, std) }, right[it]) }) "wrong answers"
                 else {
                     val ms = quickest { onGraphics { loaded.run(pictures[0], mean, std) } }
                     if (ms < slowMs) {
-                        gpu = loaded
                         this.way = way
+                        gpu = loaded
                         db.setSetting("${key}_way", "${way.title}, $ms ms against $slowMs")
                         return
                     }
@@ -177,30 +186,49 @@ private class FastModel(
     private fun giveUp(why: String) {
         db.setSetting(key, "no")
         db.setSetting("${key}_why", why)
-        gpu?.let { m -> try { onGraphics { m.close() } } catch (_: Throwable) {} }
-        gpu = null
+        dropGpu()
     }
 
-    fun run(photo: Bitmap): FloatArray {
-        val fastModel = gpu ?: return slow(photo)
-        val fast = try {
-            onGraphics { fastModel.run(photo, mean, std) }
-        } catch (e: Throwable) {
+    /** The graphics chip's answer, still to be checked by [settle]. No [values] means it failed. */
+    class Fast(val values: FloatArray?, val way: Way?, val ms: Long)
+
+    /** Only ever called on the graphics thread. Null when the chip is not in use. */
+    fun fast(photo: Bitmap): Fast? {
+        val model = gpu ?: return null
+        val by = way
+        val t = SystemClock.elapsedRealtime()
+        val values = try { model.run(photo, mean, std) } catch (e: Throwable) { null }
+        return Fast(values, by, SystemClock.elapsedRealtime() - t)
+    }
+
+    /** The answer to use, given what the graphics chip said earlier, if anything. */
+    fun settle(photo: Bitmap, early: Fast?): FloatArray {
+        // An early answer may come from a way that has since been ruled out. Ask again.
+        val fast = early?.takeIf { gpu != null && it.way === way }
+            ?: onGraphics { fast(photo) }
+            ?: return slow(photo)
+        if (fast.values == null) {
             giveUp("it stopped part way")
             return slow(photo)
         }
         runs++
         if (runs == FIRST) db.setSetting(key, "yes")
-        if (runs > FIRST && runs % EVERY != 0 && fast.all { it.isFinite() } && !unsure(fast)) return fast
+        if (runs > FIRST && runs % EVERY != 0 && fast.values.all { it.isFinite() } && !unsure(fast.values)) return fast.values
         val sure = slow(photo)
-        if (!same(fast, sure)) tryNextWay("wrong on a photo, ${brief(fast, sure)}")
+        if (!same(fast.values, sure)) tryNextWay("wrong on a photo, ${brief(fast.values, sure)}")
         return sure
+    }
+
+    /** Waits for any photo the graphics thread is working on, then lets go of the model. */
+    private fun dropGpu() {
+        val old = gpu
+        gpu = null
+        old?.let { m -> try { onGraphics { m.close() } } catch (_: Throwable) {} }
     }
 
     private fun tryNextWay(why: String) {
         way?.let { db.setSetting("${key}_out_${it.title}", why) }
-        gpu?.let { m -> try { onGraphics { m.close() } } catch (_: Throwable) {} }
-        gpu = null
+        dropGpu()
         runs = 0
         // Reaching here means the app did not crash, so this does not count as a failed try.
         db.setSetting(key, "yes")
@@ -210,7 +238,7 @@ private class FastModel(
     override fun close() {
         // A short scan that ended normally is not a crash.
         if (gpu != null) db.setSetting(key, "yes")
-        gpu?.let { m -> try { onGraphics { m.close() } } catch (_: Throwable) {} }
+        dropGpu()
         if (cpu.isInitialized()) cpu.value.close()
     }
 
@@ -242,10 +270,9 @@ private class FastModel(
  */
 class Engines(store: ModelStore, db: Db) : AutoCloseable {
     private val graphics = Executors.newSingleThreadExecutor()
-    private val helper = Executors.newSingleThreadExecutor()
     private val limit = Settings(db).explicitLimit
     private val explicit = FastModel(
-        store.explicitForGraphics(), 448, "explicit", db, graphics, CLIP_MEAN, CLIP_STD,
+        "explicit", db, opener(store.explicitForGraphics(), 448), graphics, CLIP_MEAN, CLIP_STD,
         same = { a, b -> a.size == 4 && b.size == 4 && ExplicitScore.agree(a[2] + a[3], b[2] + b[3]) },
         brief = { a, b -> "%.3f against %.3f".format(a[2] + a[3], b[2] + b[3]) },
         // Only a clear yes or no is taken from the graphics chip.
@@ -255,7 +282,7 @@ class Engines(store: ModelStore, db: Db) : AutoCloseable {
         ways = FastModel.WAYS.filter { it.precision == CompiledModel.GpuOptions.Precision.FP32 },
     )
     private val similarity = FastModel(
-        store.file(ModelFiles.SIMILARITY), 224, "similarity", db, graphics, HALF, HALF,
+        "similarity", db, opener(store.file(ModelFiles.SIMILARITY), 224), graphics, HALF, HALF,
         same = { a, b -> a.size == b.size && a.all { it.isFinite() } && Vectors.dot(Vectors.normalise(a.copyOf()), Vectors.normalise(b.copyOf())) >= 0.99f },
         brief = { a, b -> "likeness %.3f".format(likeness(a, b)) },
     )
@@ -273,35 +300,40 @@ class Engines(store: ModelStore, db: Db) : AutoCloseable {
 
     class Answer(val explicit: Float, val vector: FloatArray, val explicitMs: Long, val similarityMs: Long)
 
-    /** The explicit check and similarity together, at the same time when they use different chips. */
-    fun look(photo: Bitmap): Answer {
-        fun timedEmbed(): Pair<FloatArray, Long> {
-            val t = SystemClock.elapsedRealtime()
-            return embed(photo) to SystemClock.elapsedRealtime() - t
-        }
-        val beside = if (explicitOn != similarityOn) helper.submit(Callable { timedEmbed() }) else null
-        val t = SystemClock.elapsedRealtime()
-        val score = try {
-            explicitScore(photo)
-        } catch (e: Throwable) {
-            // The photo must not be recycled while the other model still reads it.
-            try { beside?.get() } catch (_: Throwable) {}
-            throw e
-        }
-        val took = SystemClock.elapsedRealtime() - t
-        val (vector, similarityMs) = beside?.get() ?: timedEmbed()
-        return Answer(score, vector, took, similarityMs)
+    /** What the graphics chip said about a photo before its turn came. Not yet checked. */
+    class Early internal constructor(internal val explicit: FastModel.Fast?, internal val similarity: FastModel.Fast?)
+
+    /**
+     * Puts a photo in the graphics chip's queue, so it is ready by the time the processor has
+     * finished the photo before. The photo must not be recycled until this is done.
+     */
+    fun early(photo: Bitmap): Future<Early> = graphics.submit(Callable { Early(explicit.fast(photo), similarity.fast(photo)) })
+
+    /** The explicit check and similarity. Everything [early] said is checked here. */
+    fun look(photo: Bitmap, early: Early = early(photo).get()): Answer {
+        val t0 = SystemClock.elapsedRealtime()
+        val score = score(explicit.settle(photo, early.explicit))
+        val t1 = SystemClock.elapsedRealtime()
+        val vector = direction(similarity.settle(photo, early.similarity))
+        val t2 = SystemClock.elapsedRealtime()
+        return Answer(score, vector, t1 - t0 + (early.explicit?.ms ?: 0), t2 - t1 + (early.similarity?.ms ?: 0))
     }
 
     /** Chance the photo is explicit: medium + high, from 0 to 1. */
     fun explicitScore(photo: Bitmap): Float {
-        val p = explicit.run(photo)
+        return score(explicit.settle(photo, null))
+    }
+
+    private fun score(p: FloatArray): Float {
         check(p.size == 4 && p.all { it.isFinite() }) { "The explicit check gave no usable answer" }
         return (p[2] + p[3]).coerceIn(0f, 1f)
     }
 
     fun embed(photo: Bitmap): FloatArray {
-        val v = similarity.run(photo)
+        return direction(similarity.settle(photo, null))
+    }
+
+    private fun direction(v: FloatArray): FloatArray {
         check(v.all { it.isFinite() }) { "The similarity model gave no usable answer" }
         return Vectors.normalise(v)
     }
@@ -343,7 +375,6 @@ class Engines(store: ModelStore, db: Db) : AutoCloseable {
     override fun close() {
         explicit.close()
         similarity.close()
-        helper.shutdown()
         graphics.shutdown()
     }
 
@@ -353,6 +384,9 @@ class Engines(store: ModelStore, db: Db) : AutoCloseable {
         internal val CLIP_MEAN = floatArrayOf(0.48145466f, 0.4578275f, 0.40821073f)
         internal val CLIP_STD = floatArrayOf(0.26862954f, 0.26130258f, 0.27577711f)
         internal val HALF = floatArrayOf(0.5f, 0.5f, 0.5f)
+        private fun opener(file: File, side: Int): (Way?) -> Runner = { way ->
+            if (way == null) ImageModel(file, side, Accelerator.CPU) else ImageModel(file, side, *way.chips, precision = way.precision)
+        }
         internal val WAYS get() = FastModel.WAYS
         internal fun testPictures() = FastModel.PICTURES.map(FastModel::testPicture)
         internal fun likeness(a: FloatArray, b: FloatArray) = Vectors.dot(Vectors.normalise(a.copyOf()), Vectors.normalise(b.copyOf()))

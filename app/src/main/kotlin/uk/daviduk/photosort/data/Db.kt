@@ -178,6 +178,11 @@ class Db(context: Context, name: String? = "photosort.db") : SQLiteOpenHelper(co
     fun photosInQueue(vararg queues: Queue) =
         query("SELECT $photoColumns FROM photo WHERE queue IN (${queues.joinToString { "'$it'" }}) ORDER BY confidence DESC, taken_at", row = ::photo)
     fun photosInGroup(groupId: Long) = query("SELECT $photoColumns FROM photo WHERE group_id=? ORDER BY taken_at, path", groupId, row = ::photo)
+    fun lastScored() = query("SELECT COALESCE(MAX(id),0) FROM photo WHERE explicit IS NOT NULL") { it.getLong(0) }.first()
+    fun scored(after: Long, upTo: Long) =
+        query("SELECT $photoColumns FROM photo WHERE explicit IS NOT NULL AND id>? AND id<=? ORDER BY id", after, upTo, row = ::photo)
+    fun setExplicit(id: Long, score: Float) = run("UPDATE photo SET explicit=? WHERE id=?", score, id)
+
     /** Up to [n] scanned photos spread evenly over the explicit scores, so near misses are included. */
     fun photosAcrossScores(n: Int): List<Photo> {
         val ids = query("SELECT id FROM photo WHERE explicit IS NOT NULL AND problem IS NULL ORDER BY explicit") { it.getLong(0) }

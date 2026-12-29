@@ -1,5 +1,6 @@
 package uk.daviduk.photosort.scan
 
+import android.app.ActivityManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -50,6 +51,7 @@ class ScanService : Service() {
                     openEngines = { Engines(app.models, app.db) },
                     cancelled = { cancelled },
                     waitIfHot = ::waitIfHot,
+                    onScreen = ::onScreen,
                 ) { p ->
                     app.scan.value = p
                     val now = System.currentTimeMillis()
@@ -72,6 +74,11 @@ class ScanService : Service() {
             }
         }
         return START_NOT_STICKY
+    }
+
+    private fun onScreen(): Boolean {
+        val state = ActivityManager.RunningAppProcessInfo().also(ActivityManager::getMyMemoryState)
+        return state.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
     }
 
     /** Lets the phone cool down when Android says it is very warm. */

@@ -25,12 +25,17 @@ data class Timing(
     val last: Long = 0,
     /** Real time. Less than the steps added up, because some run at the same time. */
     val wall: Long = 0,
+    /** The part of [photos] and [wall] from while the app was open on screen. */
+    val openPhotos: Int = 0,
+    val openWall: Long = 0,
 ) {
     val average get() = if (photos == 0) 0 else wall / photos
     fun describe(explicitOn: String, similarityOn: String): String = if (photos == 0) "No photos timed yet" else buildString {
         append("$photos photos, average $average ms each: ")
         append("reading ${read / photos}, explicit check ${explicit / photos} ($explicitOn), similarity ${similarity / photos} ($similarityOn)")
         if (facePhotos > 0) append(", faces ${faces / facePhotos}")
+        val away = photos - openPhotos
+        if (openPhotos > 0 && away > 0) append("\nWith PhotoSort open: ${openWall / openPhotos} ms ($openPhotos photos). In the background: ${(wall - openWall) / away} ms ($away photos)")
     }
 }
 
@@ -48,6 +53,7 @@ class Scanner(private val db: Db, private val settings: Settings, private val so
         openEngines: () -> Engines,
         cancelled: () -> Boolean,
         waitIfHot: () -> Unit = {},
+        onScreen: () -> Boolean = { true },
         report: (ScanProgress) -> Unit,
     ) {
         report(ScanProgress("Looking for photos"))
@@ -67,21 +73,23 @@ class Scanner(private val db: Db, private val settings: Settings, private val so
         val total = example.size + sort.size
         var timing = Timing()
         var done = 0
-        if (total > 0) {
+        if (total > 0 || doubtful()) {
             report(ScanProgress("Loading the models", 0, total))
             val reader = Executors.newSingleThreadExecutor()
             try { openEngines().use { engines ->
+                checkAgain(engines, cancelled, waitIfHot, report)
                 fun work(list: List<Pair<Photo, Role>>, stage: String, privateLook: ((Photo) -> Boolean)?) {
-                    val waiting = ArrayDeque<Future<Pair<Bitmap, Long>>>()
+                    val waiting = ArrayDeque<Future<Opened>>()
                     var next = 0
                     try {
                         for ((photo, role) in list) {
                             // The next photos are opened while the models work on this one.
                             while (next < list.size && waiting.size < AHEAD) {
-                                val file = File(list[next++].first.path)
+                                val coming = list[next++].first
                                 waiting += reader.submit(Callable {
                                     val t = SystemClock.elapsedRealtime()
-                                    PhotoReader.decode(file, Engines.PHOTO_SIDE) to SystemClock.elapsedRealtime() - t
+                                    val bitmap = PhotoReader.decode(File(coming.path), Engines.PHOTO_SIDE)
+                                    Opened(bitmap, SystemClock.elapsedRealtime() - t, if (coming.explicit == null) engines.early(bitmap) else null)
                                 })
                             }
                             if (cancelled()) return
@@ -89,14 +97,13 @@ class Scanner(private val db: Db, private val settings: Settings, private val so
                             val t0 = SystemClock.elapsedRealtime()
                             val opened = waiting.removeFirst()
                             try {
-                                val (bitmap, readMs) = opened.get()
-                                val now = try {
-                                    analyse(engines, photo, role, limit, privateLook, timing, bitmap, readMs)
-                                } finally {
-                                    bitmap.recycle()
-                                }
+                                val now = opened.get().use { analyse(engines, photo, role, limit, privateLook, timing, it) }
                                 val took = SystemClock.elapsedRealtime() - t0
-                                timing = now.copy(last = took, wall = timing.wall + took)
+                                val open = onScreen() && now.photos > timing.photos
+                                timing = now.copy(
+                                    last = took, wall = timing.wall + took,
+                                    openPhotos = timing.openPhotos + if (open) 1 else 0, openWall = timing.openWall + if (open) took else 0,
+                                )
                             } catch (e: Throwable) {
                                 val why = if (e is ExecutionException) e.cause ?: e else e
                                 db.saveProblem(photo.id, when (why) {
@@ -109,7 +116,7 @@ class Scanner(private val db: Db, private val settings: Settings, private val so
                             report(ScanProgress(stage, done, total, timing))
                         }
                     } finally {
-                        waiting.forEach { try { it.get().first.recycle() } catch (_: Throwable) {} }
+                        waiting.forEach { try { it.get().close() } catch (_: Throwable) {} }
                     }
                 }
                 // Sorted folders first, so unsorted photos can be compared with private
@@ -138,13 +145,14 @@ class Scanner(private val db: Db, private val settings: Settings, private val so
 
     private fun analyse(
         engines: Engines, photo: Photo, role: Role, limit: Float,
-        privateLook: ((Photo) -> Boolean)?, before: Timing, bitmap: Bitmap, readMs: Long,
+        privateLook: ((Photo) -> Boolean)?, before: Timing, opened: Opened,
     ): Timing {
-        var read = readMs
+        val bitmap = opened.bitmap
+        var read = opened.readMs
         var explicitMs = 0L
         var similarityMs = 0L
         if (photo.explicit == null) {
-            val a = engines.look(bitmap)
+            val a = opened.early?.let { engines.look(bitmap, it.get()) } ?: engines.look(bitmap)
             explicitMs = a.explicitMs
             similarityMs = a.similarityMs
             val t = SystemClock.elapsedRealtime()
@@ -168,6 +176,42 @@ class Scanner(private val db: Db, private val settings: Settings, private val so
             similarity = before.similarity + similarityMs, faces = before.faces + faceTime, facePhotos = before.facePhotos + faced,
         )
     }
+
+    /** A photo in memory. The graphics chip may still be reading it, so closing waits for that. */
+    private class Opened(val bitmap: Bitmap, val readMs: Long, val early: Future<Engines.Early>?) : AutoCloseable {
+        override fun close() {
+            try { early?.get() } catch (_: Throwable) {}
+            bitmap.recycle()
+        }
+    }
+
+    /**
+     * One early version let the graphics chip's quick way do the explicit check, and that way was
+     * later found to be wrong on some photos. Where it was in use, every score from before is
+     * worked out again, once. A score stays as it is until its new one is ready.
+     */
+    private fun checkAgain(engines: Engines, cancelled: () -> Boolean, waitIfHot: () -> Unit, report: (ScanProgress) -> Unit) {
+        if (!doubtful()) return
+        val from = db.setting("recheck_from")?.toLongOrNull() ?: 0
+        val upTo = db.setting("recheck_to")?.toLongOrNull() ?: db.lastScored().also { db.setSetting("recheck_to", "$it") }
+        val list = db.scored(from, upTo)
+        for ((n, photo) in list.withIndex()) {
+            if (cancelled()) return
+            waitIfHot()
+            report(ScanProgress("Checking earlier photos again", n, list.size))
+            try {
+                val bitmap = PhotoReader.decode(File(photo.path), Engines.PHOTO_SIDE)
+                try { db.setExplicit(photo.id, engines.explicitScore(bitmap)) } finally { bitmap.recycle() }
+            } catch (_: java.io.IOException) {
+                // Unreadable now, so its earlier score stays.
+            }
+            db.setSetting("recheck_from", "${photo.id}")
+        }
+        db.setSetting("recheck", "done")
+        db.dropPrivateFaces(settings.explicitLimit)
+    }
+
+    private fun doubtful() = db.setting("recheck") != "done" && db.setting("gpu3_explicit_why") == "it gave different answers"
 
     private companion object { const val AHEAD = 3 }
 

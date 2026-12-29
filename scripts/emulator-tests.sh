@@ -39,6 +39,7 @@ adb shell appops set --uid $pkg MANAGE_EXTERNAL_STORAGE allow
 for p in READ_MEDIA_IMAGES ACCESS_MEDIA_LOCATION POST_NOTIFICATIONS; do adb shell pm grant $pkg android.permission.$p; done
 run MoverTest 180
 run GroupsTest 120
+run FastModelTest 120
 run ScreenTest#step1_updaterDownloadsModelsAndPhotoSortTakesThem 600
 run ScanTest 420
 run ScreenTest#step2_scanReviewMoveUndo 600
