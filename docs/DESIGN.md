@@ -48,8 +48,10 @@ certificate is compromised.
 
 Both big models use the graphics chip only when it proves itself on that phone: right on test
 pictures, faster than the processor, and matching it on the first photos of each scan, on one
-in fifty after that, and on every explicit score near your limit (0.18 to 0.82 when it is 0.5). One wrong answer and
-the processor takes over. Settings shows which was used, and why.
+in fifty after that, and on every explicit score near your limit (0.18 to 0.82 when it is 0.5). One wrong answer
+rules out that way of using the chip. The next, more exact way gets a turn, and after the last
+one the processor does everything. The explicit check never uses the quick 16-bit way: numbers
+inside it reach 500,000, and 16 bits stop at 65,504. Settings can also run a test of every way. Settings shows which was used, and why.
 
 The explicit check as published cannot run there, so PhotoSort rearranges its steps on the
 phone, keeping the same weights: see `scripts/build-explicit-graph.py`. The result must match a

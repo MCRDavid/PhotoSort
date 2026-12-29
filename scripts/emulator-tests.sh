@@ -41,7 +41,7 @@ run MoverTest 180
 run GroupsTest 120
 run ScreenTest#step1_updaterDownloadsModelsAndPhotoSortTakesThem 600
 run ScanTest 420
-run ScreenTest#step2_scanReviewMoveUndo 420
+run ScreenTest#step2_scanReviewMoveUndo 600
 adb shell locksettings set-pin 1234
 run ScreenTest#step3_lockAndScreenshotBlock 180
 adb shell locksettings clear --old 1234

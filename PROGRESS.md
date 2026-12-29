@@ -25,6 +25,11 @@ explicit check catches explicit photos (only harmless samples are used here).
   separate photos, which LiteRT's graphics code rejects. scripts/build-explicit-graph.py rewrites
   the steps with the same weights. Answers were identical on 15 test pictures, it is quicker on a
   processor too, and a software graphics chip accepts all of it. Not yet timed on the phone.
+- Third phone timing (103 photos): 901 ms each. The graphics chip now accepts the explicit check
+  but was wrong on a real photo, so the processor took over. A simulation shows why: the quick
+  16-bit way overflows (2 of 14 pictures wrong, though all 3 test pictures were right), while the
+  exact way agreed on all 14. The explicit check now uses only the exact way, and a wrong answer
+  moves on to the next way. Settings has a graphics chip test whose result can be copied.
 - The emulator's lock test found a real gap: leaving PhotoSort and coming straight back could skip
   the lock, because Android had only paused the app, not stopped it. It now locks when paused.
 - Faster checks on GitHub: pull requests now keep their build cache (before, every run started

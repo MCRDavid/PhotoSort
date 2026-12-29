@@ -38,6 +38,7 @@ import uk.daviduk.photosort.PhotoSortApp
 import uk.daviduk.photosort.core.ModelFiles
 import uk.daviduk.photosort.data.MoveRecord
 import uk.daviduk.photosort.data.MoveState
+import uk.daviduk.photosort.engine.ChipTest
 
 private val time = DateTimeFormatter.ofPattern("d MMMM yyyy, HH:mm", Locale.UK)
 
@@ -132,6 +133,28 @@ fun SettingsScreen(app: PhotoSortApp, back: () -> Unit) {
                         TextButton({
                             context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("PhotoSort timings", all))
                         }) { Text("Copy") }
+                    }
+                }
+            }
+            item {
+                Panel {
+                    Text("Test the graphics chip", style = MaterialTheme.typography.titleMedium)
+                    val doing by app.chipTest.collectAsState()
+                    val scanning by app.scan.collectAsState()
+                    val found by load(app) { a -> a.db.setting(ChipTest.RESULT) ?: "" }
+                    Quiet("Tries every way of using the chip on ${ChipTest.PHOTOS} of your scanned photos and times each one. It takes a few minutes. The result holds only numbers and your phone's model: no photos, names or folders. Nothing is sent anywhere.")
+                    val context = LocalContext.current
+                    val now = doing
+                    when {
+                        now != null -> Quiet("Testing: $now")
+                        scanning != null -> Quiet("Stop the scan first.")
+                        else -> TextButton({ app.testChip() }) { Text("Start test") }
+                    }
+                    found?.takeIf { it.isNotEmpty() && now == null }?.let { all ->
+                        Quiet(all)
+                        TextButton({
+                            context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("PhotoSort chip test", all))
+                        }) { Text("Copy test result") }
                     }
                 }
             }

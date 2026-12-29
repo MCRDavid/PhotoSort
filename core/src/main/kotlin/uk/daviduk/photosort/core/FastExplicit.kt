@@ -41,6 +41,9 @@ object FastExplicit {
  * next to nothing around 0.01.
  */
 object ExplicitScore {
+    /** How far apart two scores are on that scale. */
+    fun gap(a: Float, b: Float) = abs(odds(a) - odds(b))
+
     private fun odds(p: Float) = p.coerceIn(0.001f, 0.999f).let { ln(it / (1 - it)) }
 
     fun agree(a: Float, b: Float) = a.isFinite() && b.isFinite() && abs(odds(a) - odds(b)) <= 1.2f || abs(a - b) <= 0.03f

@@ -178,6 +178,12 @@ class Db(context: Context, name: String? = "photosort.db") : SQLiteOpenHelper(co
     fun photosInQueue(vararg queues: Queue) =
         query("SELECT $photoColumns FROM photo WHERE queue IN (${queues.joinToString { "'$it'" }}) ORDER BY confidence DESC, taken_at", row = ::photo)
     fun photosInGroup(groupId: Long) = query("SELECT $photoColumns FROM photo WHERE group_id=? ORDER BY taken_at, path", groupId, row = ::photo)
+    /** Up to [n] scanned photos spread evenly over the explicit scores, so near misses are included. */
+    fun photosAcrossScores(n: Int): List<Photo> {
+        val ids = query("SELECT id FROM photo WHERE explicit IS NOT NULL AND problem IS NULL ORDER BY explicit") { it.getLong(0) }
+        val few = if (ids.size <= n) ids else (0 until n).map { ids[(it.toLong() * (ids.size - 1) / (n - 1)).toInt()] }
+        return few.mapNotNull(::photo)
+    }
     fun photo(id: Long) = query("SELECT $photoColumns FROM photo WHERE id=?", id, row = ::photo).firstOrNull()
 
     fun vectors(folderId: Long): List<Pair<Long, FloatArray>> =

@@ -12,6 +12,7 @@ import uk.daviduk.photosort.core.Places
 import uk.daviduk.photosort.core.Subjects
 import uk.daviduk.photosort.data.Db
 import uk.daviduk.photosort.data.Settings
+import uk.daviduk.photosort.engine.ChipTest
 import uk.daviduk.photosort.engine.ModelStore
 import uk.daviduk.photosort.engine.UpdaterLink
 import uk.daviduk.photosort.move.Mover
@@ -39,11 +40,23 @@ class PhotoSortApp : Application() {
     /** Goes up whenever stored data changes, so screens reload. */
     val changes = MutableStateFlow(0)
     val scan = MutableStateFlow<ScanProgress?>(null)
+    /** What the graphics chip test is doing now, or null when it is not running. */
+    val chipTest = MutableStateFlow<String?>(null)
     val scanMessage = MutableStateFlow<String?>(null)
 
     override fun onCreate() {
         super.onCreate()
         scope.launch(work) { mover.recover() }
+    }
+
+    fun testChip() {
+        if (chipTest.value != null || scan.value != null) return
+        chipTest.value = "Starting"
+        scope.launch(work) {
+            try { ChipTest(models, db) { chipTest.value = it }.run() }
+            catch (e: Throwable) { db.setSetting(ChipTest.RESULT, db.setting(ChipTest.RESULT).orEmpty() + "\nStopped: ${e.javaClass.simpleName}") }
+            finally { chipTest.value = null; changed() }
+        }
     }
 
     fun changed() { changes.value++ }
