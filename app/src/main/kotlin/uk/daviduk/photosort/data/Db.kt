@@ -239,6 +239,8 @@ class Db(context: Context, name: String? = "photosort.db") : SQLiteOpenHelper(co
         run("UPDATE photo SET faces_done=1 WHERE id=?", photoId)
     }
 
+    fun faceCount(photoId: Long) = query("SELECT COUNT(*) FROM face WHERE photo_id=?", photoId) { it.getInt(0) }.first()
+
     /** Removes face data from photos that must not have any. */
     fun dropPrivateFaces(limit: Float) {
         val where = "SELECT p.id FROM photo p JOIN folder f ON f.id=p.folder_id WHERE f.role='PRIVATE' OR p.queue='PRIVATE' OR p.privacy=1 OR (p.explicit>=? AND p.privacy IS NOT 0)"

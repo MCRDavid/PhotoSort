@@ -88,6 +88,9 @@ class ScreenTest {
         find("Inbox"); picture("folders")
         find("Back").click()
         find("Start scan").click()
+        find("Show details", 60_000).click()
+        find("phone is", 60_000)
+        assertNotNull("no live photo was shown", device.wait(Until.findObject(By.desc("The photo just checked")), 120_000)); picture("scan-details")
         find("Scan finished", 240_000)
         picture("home-after-scan")
 

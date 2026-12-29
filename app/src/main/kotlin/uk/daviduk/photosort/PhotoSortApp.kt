@@ -48,6 +48,8 @@ class PhotoSortApp : Application() {
     /** Goes up whenever stored data changes, so screens reload. */
     val changes = MutableStateFlow(0)
     val scan = MutableStateFlow<ScanProgress?>(null)
+    /** Whether the scan panel shows its details. Off until asked for, so a scan does no extra work. */
+    val scanDetails = MutableStateFlow(false)
     /** What the graphics chip test is doing now, or null when it is not running. */
     val chipTest = MutableStateFlow<String?>(null)
     val scanMessage = MutableStateFlow<String?>(null)

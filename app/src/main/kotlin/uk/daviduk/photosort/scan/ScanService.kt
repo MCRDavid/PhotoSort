@@ -53,6 +53,7 @@ class ScanService : Service() {
                     waitIfHot = ::waitIfHot,
                     onScreen = ::onScreen,
                     build = app.build,
+                    details = { app.scanDetails.value },
                 ) { p ->
                     app.scan.value = p
                     val now = System.currentTimeMillis()

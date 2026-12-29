@@ -5,9 +5,11 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Environment
+import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -23,6 +25,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -34,7 +37,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -204,6 +209,33 @@ private fun ModelsPanel(app: PhotoSortApp, missing: List<ModelFile>, importing: 
     if (problem != null) Text(problem, color = MaterialTheme.colorScheme.error)
 }
 
+/** What the scan is doing, for the curious. Hidden to start with, and nothing extra is done until it is opened. */
+@Composable
+private fun ScanDetails(scan: uk.daviduk.photosort.scan.ScanProgress) = Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    val context = LocalContext.current
+    val newest = scan.looks.firstOrNull()
+    when {
+        newest?.preview != null -> Image(newest.preview.asImageBitmap(), "The photo just checked", Modifier.height(180.dp))
+        newest != null -> Quiet("Private photo, not shown")
+        scan.total > 0 && scan.stage.contains("photos to sort") -> Quiet("The next photo will show here.")
+    }
+    val t = scan.timing
+    val lines = buildList {
+        scan.looks.forEachIndexed { n, look -> add((if (n == 0) "now   " else "      ") + look.line) }
+        if (t.photos > 0) {
+            add("average for ${count(t.photos, "photo")}:")
+            add("  read ${t.read / t.photos}, explicit ${t.explicit / t.photos}, similarity ${t.similarity / t.photos}" + if (t.facePhotos > 0) ", faces ${t.faces / t.facePhotos} ms" else " ms")
+        }
+        val heat = context.getSystemService(PowerManager::class.java).currentThermalStatus
+        add("phone is " + when {
+            heat <= PowerManager.THERMAL_STATUS_NONE -> "cool"
+            heat < PowerManager.THERMAL_STATUS_SEVERE -> "warm, so it may slow down"
+            else -> "too hot, so the scan waits"
+        })
+    }
+    Text(lines.joinToString("\n"), style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+}
+
 @Composable
 private fun ScanPanel(
     app: PhotoSortApp, ready: Boolean, scan: uk.daviduk.photosort.scan.ScanProgress?, message: String?, counts: HomeCounts?, open: (String) -> Unit,
@@ -218,7 +250,13 @@ private fun ScanPanel(
         val each = scan.each
         // The making of groups and the like have no meaningful time for one photo.
         if (each != null && each >= 10) Quiet("${each.toInt()} ms each lately" + if (scan.timing.photos > 0) ", ${scan.timing.average} ms on average for this scan" else "")
-        OutlinedButton({ ScanService.stop(context) }) { Text("Stop") }
+        scan.note?.let { Quiet(it) }
+        val details by app.scanDetails.collectAsState()
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton({ ScanService.stop(context) }) { Text("Stop") }
+            TextButton({ app.scanDetails.value = !details }) { Text(if (details) "Hide details" else "Show details") }
+        }
+        if (details) ScanDetails(scan)
     } else {
         Text("Scan", style = MaterialTheme.typography.titleMedium)
         if (message != null) Text(message)

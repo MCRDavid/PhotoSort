@@ -51,7 +51,7 @@ class ScanTest {
 
     private fun scan(): ScanProgress {
         var last = ScanProgress("")
-        scanner.scan({ Engines(app.models, db) }, { false }) { last = it; reports += it }
+        scanner.scan({ Engines(app.models, db) }, { false }, details = { true }) { last = it; reports += it }
         return last
     }
 
@@ -114,6 +114,10 @@ class ScanTest {
         }
         assertTrue("no time left was shown", reports.any { it.left != null && it.summary.endsWith(" left") })
         assertTrue("${db.setting("stages")}", db.setting("stages")!!.contains("Checking photos to sort"))
+        // The live details show 8 ordinary photos, and only words for the 5 private ones.
+        val looks = reports.flatMap { it.looks }.distinct()
+        assertEquals(looks.joinToString { it.line }, listOf(8, 5), listOf(looks.count { it.preview != null }, looks.count { it.isPrivate }))
+        assertTrue(looks.none { it.isPrivate && (it.preview != null || "explicit" in it.line) })
         fun find(name: String) = db.photosIn(inboxId).first { it.name == name }
 
         // Location survives, which needs ACCESS_MEDIA_LOCATION.
