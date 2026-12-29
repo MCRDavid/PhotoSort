@@ -213,12 +213,11 @@ private fun ScanPanel(
         Text(scan.stage, style = MaterialTheme.typography.titleMedium)
         if (scan.total > 0) {
             LinearProgressIndicator({ scan.done.toFloat() / scan.total }, Modifier.fillMaxWidth())
-            Text("%,d of %,d".format(scan.done, scan.total))
+            Text(scan.summary)
         } else LinearProgressIndicator(Modifier.fillMaxWidth())
-        if (scan.timing.photos > 0) {
-            val left = (scan.total - scan.done) * scan.timing.average / 60_000
-            Quiet("Last photo ${scan.timing.last} ms, average ${scan.timing.average} ms" + if (left > 0) ", about ${if (left < 120) count(left.toInt(), "minute") else count((left / 60).toInt(), "hour")} left" else "")
-        }
+        val each = scan.each
+        // The making of groups and the like have no meaningful time for one photo.
+        if (each != null && each >= 10) Quiet("${each.toInt()} ms each lately" + if (scan.timing.photos > 0) ", ${scan.timing.average} ms on average for this scan" else "")
         OutlinedButton({ ScanService.stop(context) }) { Text("Stop") }
     } else {
         Text("Scan", style = MaterialTheme.typography.titleMedium)

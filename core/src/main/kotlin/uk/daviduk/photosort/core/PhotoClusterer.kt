@@ -12,15 +12,28 @@ object PhotoClusterer {
     const val DEFAULT_THRESHOLD = 0.68f
     private const val BATCH = 3000
 
-    /** Returns groups of indexes into [vectors], largest first. Every index appears once. */
-    fun cluster(vectors: List<FloatArray>, threshold: Float = DEFAULT_THRESHOLD): List<List<Int>> {
+    /**
+     * Returns groups of indexes into [vectors], largest first. Every index appears once.
+     * [onProgress] gets the share of the work done, from 0 to 1.
+     */
+    fun cluster(vectors: List<FloatArray>, threshold: Float = DEFAULT_THRESHOLD, onProgress: (Float) -> Unit = {}): List<List<Int>> {
         if (vectors.isEmpty()) return emptyList()
+        var before = 0f
         var groups = vectors.indices.map { intArrayOf(it) }
         // Large sets: group each batch first, then group the results together.
         if (groups.size > BATCH) {
-            groups = groups.chunked(BATCH).flatMap { merge(vectors, it, threshold) }
+            // The work grows with the square of the number of photos. How many groups the batches
+            // leave is not known yet, so the last step is guessed at half of the photos.
+            val batches = groups.chunked(BATCH)
+            val first = batches.sumOf { square(it.size) }
+            val all = first + square(groups.size / 2)
+            var done = 0.0
+            groups = batches.flatMap { b ->
+                merge(vectors, b, threshold) { onProgress(((done + it * square(b.size)) / all).toFloat()) }.also { done += square(b.size) }
+            }
+            before = (first / all).toFloat()
         }
-        return merge(vectors, groups, threshold)
+        return merge(vectors, groups, threshold) { onProgress(before + (1 - before) * it) }
             .map { it.sorted() }
             .sortedWith(compareByDescending<List<Int>> { it.size }.thenBy { it.first() })
     }
@@ -41,7 +54,9 @@ object PhotoClusterer {
         return best.ifEmpty { listOf(vectors.indices.toList()) }
     }
 
-    private fun merge(vectors: List<FloatArray>, start: List<IntArray>, threshold: Float): List<IntArray> {
+    private fun square(n: Int) = n.toDouble() * n
+
+    private fun merge(vectors: List<FloatArray>, start: List<IntArray>, threshold: Float, onProgress: (Float) -> Unit = {}): List<IntArray> {
         val n = start.size
         val members = arrayOfNulls<IntArray>(n)
         val sums = arrayOfNulls<FloatArray>(n)
@@ -59,6 +74,8 @@ object PhotoClusterer {
             Vectors.dot(sums[a]!!, sums[b]!!) / (members[a]!!.size.toFloat() * members[b]!!.size)
 
         while (active.isNotEmpty()) {
+            val rest = active.size.toFloat() / n
+            onProgress(1 - rest * rest)
             if (chain.isEmpty()) chain += active[0]
             val top = chain.last()
             val previous = if (chain.size > 1) chain[chain.size - 2] else -1

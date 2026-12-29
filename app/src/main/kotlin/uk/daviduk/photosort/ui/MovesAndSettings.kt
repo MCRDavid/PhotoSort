@@ -125,9 +125,10 @@ fun SettingsScreen(app: PhotoSortApp, back: () -> Unit) {
                 Panel {
                     Text("Time per photo", style = MaterialTheme.typography.titleMedium)
                     val times = info?.first
+                    val stages by load(app) { a -> a.db.setting("stages") ?: "" }
                     if (times == null) Quiet("Known after a scan.") else {
                         // Screenshots are blocked, so the text can be copied instead.
-                        val all = listOfNotNull(times, info?.third?.let { "Graphics chip\n$it" }).joinToString("\n\n")
+                        val all = listOfNotNull(times, stages?.takeIf { it.isNotEmpty() }?.let { "Stages of the last scan\n$it" }, info?.third?.let { "Graphics chip\n$it" }).joinToString("\n\n")
                         Quiet(all)
                         val context = LocalContext.current
                         TextButton({

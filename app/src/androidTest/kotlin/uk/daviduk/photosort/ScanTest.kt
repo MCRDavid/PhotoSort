@@ -47,9 +47,11 @@ class ScanTest {
 
     @After fun tearDown() { if (::db.isInitialized) db.close(); TestFiles.reset() }
 
+    private val reports = ArrayList<ScanProgress>()
+
     private fun scan(): ScanProgress {
         var last = ScanProgress("")
-        scanner.scan({ Engines(app.models, db) }, { false }) { last = it }
+        scanner.scan({ Engines(app.models, db) }, { false }) { last = it; reports += it }
         return last
     }
 
@@ -105,6 +107,13 @@ class ScanTest {
         val end = scan()
         Log.i("PhotoSortTest", "timing: ${db.setting("timing")}")
         assertTrue(end.timing.average > 0)
+        // No stage may look stuck: each says how far it has got.
+        for (stage in listOf("Checking photos to sort", "Testing suggestions on your folders", "Working out suggestions", "Making groups")) {
+            val shown = reports.filter { it.stage == stage }
+            assertTrue("$stage: ${shown.map { it.summary }}", shown.isNotEmpty() && shown.all { it.total > 0 && it.done <= it.total })
+        }
+        assertTrue("no time left was shown", reports.any { it.left != null && it.summary.endsWith(" left") })
+        assertTrue("${db.setting("stages")}", db.setting("stages")!!.contains("Checking photos to sort"))
         fun find(name: String) = db.photosIn(inboxId).first { it.name == name }
 
         // Location survives, which needs ACCESS_MEDIA_LOCATION.

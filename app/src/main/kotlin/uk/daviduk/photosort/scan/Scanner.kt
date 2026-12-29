@@ -7,6 +7,7 @@ import java.util.concurrent.Callable
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
+import uk.daviduk.photosort.core.Pace
 import uk.daviduk.photosort.data.Db
 import uk.daviduk.photosort.data.Photo
 import uk.daviduk.photosort.data.Role
@@ -44,7 +45,47 @@ data class ScanProgress(
     val done: Int = 0,
     val total: Int = 0,
     val timing: Timing = Timing(),
-)
+    /** Milliseconds left in this stage, or null while it is too early to say. */
+    val left: Long? = null,
+    /** Milliseconds for each photo lately. */
+    val each: Float? = null,
+) {
+    /** How far this stage has got, for the screen and the notification. */
+    val summary get() = when {
+        total <= 0 -> ""
+        left == null -> "%,d of %,d".format(done, total)
+        else -> "%,d of %,d, ${Pace.words(left)}".format(done, total)
+    }
+}
+
+/** Adds the time left to each report, and remembers how long every stage took. */
+private class Stages(private val report: (ScanProgress) -> Unit) {
+    private val pace = Pace(SystemClock::elapsedRealtime)
+    private var stage = ""
+    private var from = 0L
+    private var first = 0
+    private var last = ScanProgress("")
+    private val took = ArrayList<String>()
+
+    fun show(p: ScanProgress, done: Float = p.done.toFloat()) {
+        if (p.stage != stage) {
+            finish()
+            stage = p.stage; from = SystemClock.elapsedRealtime(); first = p.done
+            pace.start(done)
+        }
+        last = p.copy(left = if (p.total > 0) pace.left(done, p.total.toFloat()) else null, each = pace.each)
+        report(last)
+    }
+
+    private fun finish() {
+        if (stage.isEmpty()) return
+        val ms = SystemClock.elapsedRealtime() - from
+        val n = last.done - first
+        if (ms >= 1000) took += "$stage: ${ms / 1000} s" + if (n > 0) ", %,d done".format(n) else ""
+    }
+
+    fun end(): String { finish(); stage = ""; return took.joinToString("\n") }
+}
 
 /** Reads photos and stores what the models say. Never changes, moves or deletes a file. */
 class Scanner(private val db: Db, private val settings: Settings, private val sorter: Sorter) {
@@ -54,8 +95,10 @@ class Scanner(private val db: Db, private val settings: Settings, private val so
         cancelled: () -> Boolean,
         waitIfHot: () -> Unit = {},
         onScreen: () -> Boolean = { true },
-        report: (ScanProgress) -> Unit,
+        progress: (ScanProgress) -> Unit,
     ) {
+        val stages = Stages(progress)
+        val report: (ScanProgress) -> Unit = { stages.show(it) }
         report(ScanProgress("Looking for photos"))
         val folders = db.folders().filter { it.role != Role.NONE }
         folders.forEach { syncFolder(it.id, File(it.path)) }
@@ -129,10 +172,13 @@ class Scanner(private val db: Db, private val settings: Settings, private val so
             } } finally { reader.shutdown() }
         }
         // After a stop too, so the photos done so far can be reviewed. The next scan carries on from there.
-        report(ScanProgress("Grouping faces", done, total, timing))
-        sorter.regroupPeople()
-        report(ScanProgress("Working out suggestions", done, total, timing))
-        sorter.refresh(train = true)
+        val step: Step = { stage, n, all -> stages.show(ScanProgress(stage, n.toInt(), all, timing), n) }
+        report(ScanProgress("Grouping faces", timing = timing))
+        sorter.regroupPeople(step)
+        report(ScanProgress("Getting ready to suggest", timing = timing))
+        sorter.refresh(train = true, step)
+        db.setSetting("stages", stages.end())
+        progress(ScanProgress("Finished", done, total, timing))
     }
 
     private fun isExplicit(p: Photo, limit: Float) = p.privacy ?: ((p.explicit ?: 1f) >= limit)

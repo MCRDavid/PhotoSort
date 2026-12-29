@@ -112,6 +112,37 @@ class CoreTest {
         assertFalse(target.exists())
     }
 
+    @Test fun timeLeftFollowsTheRecentSpeed() {
+        var t = 0L
+        val pace = Pace { t }
+        pace.start()
+        t = 1000; assertNull("too early to say", pace.left(5f, 1000f))
+        // 100 ms each for a long time, then 400 ms each, as in the background.
+        for (n in 1..900) { t = 1000L + n * 100; pace.left(5f + n, 10_000f) }
+        assertEquals(100f, pace.each!!, 5f)
+        for (n in 1..200) { t += 400; pace.left(905f + n, 10_000f) }
+        assertEquals(400f, pace.each!!, 5f)
+        assertEquals((10_000 - 1105) * 400L, pace.left(1105f, 10_000f)!!, 60_000)
+        assertEquals(0L, pace.left(10_000f, 10_000f))
+        pace.start(50f); assertNull(pace.each)
+        assertEquals(
+            listOf("less than a minute left", "about 1 minute left", "about 119 minutes left", "about 2 hours left"),
+            listOf(20_000L, 60_000L, 119 * 60_000L, 121 * 60_000L).map(Pace::words),
+        )
+    }
+
+    private fun assertEquals(want: Long, got: Long, within: Long) = assertTrue("$got", abs(want - got) <= within)
+
+    @Test fun groupingReportsSteadyProgress() {
+        val r = Random(3)
+        val vectors = List(3500) { Vectors.normalise(FloatArray(8) { r.nextGaussian().toFloat() }) }
+        val seen = ArrayList<Float>()
+        val groups = PhotoClusterer.cluster(vectors, 0.9f) { seen += it }
+        assertEquals(3500, groups.sumOf { it.size })
+        assertEquals(PhotoClusterer.cluster(vectors, 0.9f), groups)
+        assertTrue(seen.zipWithNext().all { (a, b) -> b >= a - 1e-4f } && seen.first() >= 0f && seen.last() in 0.9f..1f)
+    }
+
     // Moves
 
     @Test fun moveNamesNeverClash() {

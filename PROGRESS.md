@@ -25,6 +25,8 @@ explicit check catches explicit photos (only harmless samples are used here).
   separate photos, which LiteRT's graphics code rejects. scripts/build-explicit-graph.py rewrites
   the steps with the same weights. Answers were identical on 15 test pictures, it is quicker on a
   processor too, and a software graphics chip accepts all of it. Not yet timed on the phone.
+- Every stage of a scan now shows how far it has got and the time left, on screen and in the
+  notification, worked out from the last minute's speed. Settings lists how long each stage took.
 - Fourth phone timing (113 photos): 714 ms each, both big models on the graphics chip. The chip
   test on the phone: explicit check 302 ms the exact way against 696, right on 30 of 30 photos.
   The quick way was wrong on 6 of 30, so scores from the version that used it are worked out
