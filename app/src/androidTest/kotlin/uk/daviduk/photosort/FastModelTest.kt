@@ -78,7 +78,7 @@ class FastModelTest {
             assertEquals("every answer was checked", 0, doubts)
         }
         assertEquals(0, stillOpen)
-        assertTrue(db.setting("gpu6_pretend_why")!!, db.setting("gpu6_pretend_why")!!.contains("shared: wrong on a photo"))
+        assertTrue(db.setting("gpu7_pretend_why")!!, db.setting("gpu7_pretend_why")!!.contains("shared: wrong on a photo"))
     }
 
     @Test fun doubtfulAnswersAreAlwaysChecked() {

@@ -51,7 +51,9 @@ pictures, faster than the processor, and matching it on 30 photos in a row befor
 used without a check. After that the processor still checks the first 10 photos of each scan, one
 in fifty, and every explicit score near your limit (0.18 to 0.82 when it is 0.5).
 
-One wrong answer rules out that way of using the chip, and the next, more exact way gets a turn.
+One wrong answer that would have been believed rules out that way of using the chip, and the next,
+more exact way gets a turn. Near the limit the processor's answer is always the one used, so there
+only an answer that is far out counts.
 After the last one the processor does everything. If any answers had been used without a check,
 the next scan works out every explicit score again. Settings shows which way was used and why,
 and can test every way.

@@ -129,7 +129,7 @@ internal class FastModel(
     /** Photos in a row that must match before any answer is used without a check. */
     private var proof = UNPROVEN
     private var unchecked = false
-    private val key = "gpu6_$name"
+    private val key = "gpu7_$name"
     @Volatile private var way: Way? = null
     val on get() = if (gpu != null) "GPU" else "CPU"
 
@@ -289,7 +289,7 @@ class Engines(store: ModelStore, db: Db) : AutoCloseable {
     private val limit = Settings(db).explicitLimit
     private val explicit = FastModel(
         "explicit", db, opener(store.explicitForGraphics(), 448), graphics, CLIP_MEAN, CLIP_STD,
-        same = { a, b -> a.size == 4 && b.size == 4 && ExplicitScore.agree(a[2] + a[3], b[2] + b[3]) },
+        same = { a, b -> a.size == 4 && b.size == 4 && ExplicitScore.holds(limit, a[2] + a[3], b[2] + b[3]) },
         brief = { a, b -> "%.3f against %.3f".format(a[2] + a[3], b[2] + b[3]) },
         // Only a clear yes or no is taken from the graphics chip.
         unsure = { it.size != 4 || ExplicitScore.near(limit, it[2] + it[3]) },
@@ -407,8 +407,9 @@ class Engines(store: ModelStore, db: Db) : AutoCloseable {
 
         /** For Settings: whether each model runs on the graphics chip, how, and why any quicker way was given up. */
         fun graphicsNote(db: Db) = listOf("explicit" to "Explicit check", "similarity" to "Similarity").joinToString("\n") { (name, title) ->
-            val key = "gpu6_$name"
+            val key = "gpu7_$name"
             if (db.setting(key) == "no") "$title: not used (${db.setting("${key}_why")})"
+            else if (db.setting("${key}_way").isNullOrEmpty()) "$title: to be tried on the next scan"
             else "$title: used (${db.setting("${key}_way")})" + WAYS.mapNotNull { w ->
                 db.setting("${key}_out_${w.title}")?.takeIf { it.isNotEmpty() }?.let { "\n  ${w.title} given up: $it" }
             }.joinToString("")

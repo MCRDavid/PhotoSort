@@ -35,7 +35,10 @@ explicit check catches explicit photos (only harmless samples are used here).
   635 on the processor (precise 286). But a night's scan of 14,607 photos ended on "shared", the
   slowest way, because one wrong answer rules a way out for good. 1867 ms each on average, 519 with
   the app open and 1925 in the background, where one processor check took 13 s. Settings now says
-  why each quicker way was given up, also for scans already done. The rule waits for those reasons.
+  why each quicker way was given up, also for scans already done.
+- The reasons: 0.623 against 0.271, 0.337 against 0.787 and 0.575 against 0.195. All three are near
+  the limit, where the processor decides anyway. A way is now given up only when it is wrong on a
+  score that would have been believed, or far out. Every way gets a fresh start.
 - PR 5 phone timing (112 photos): 869 ms each, but 30 of them were also run on the processor to
   prove the chip, which adds about 170 ms to the average.
 - Fourth phone timing (113 photos): 714 ms each, both big models on the graphics chip. The chip

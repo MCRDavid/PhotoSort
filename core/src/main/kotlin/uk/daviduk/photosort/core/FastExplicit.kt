@@ -50,6 +50,22 @@ object ExplicitScore {
 
     fun agree(a: Float, b: Float) = a.isFinite() && b.isFinite() && abs(odds(a) - odds(b)) <= 1.2f || abs(a - b) <= 0.03f
 
+    /**
+     * Whether the graphics chip's [fast] score is good enough to go on trusting it, given the
+     * processor's [exact] one. The two are never quite alike on a photo that could go either way,
+     * and near [limit] the processor's score is the one used, so there only nonsense counts. Where
+     * the chip would be believed, the two must be close and on the same side.
+     */
+    fun holds(limit: Float, fast: Float, exact: Float): Boolean {
+        if (!fast.isFinite() || !exact.isFinite()) return false
+        val apart = gap(fast, exact)
+        return when {
+            agree(fast, exact) -> true
+            near(limit, fast) -> apart <= 3f
+            else -> apart <= 2f && (fast >= limit) == (exact >= limit) && !near(limit, exact)
+        }
+    }
+
     /** Close enough to [limit] that the slower second opinion is worth having. */
     fun near(limit: Float, score: Float) = !score.isFinite() || abs(odds(score) - odds(limit)) < 1.5f
 }
