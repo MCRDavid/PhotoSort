@@ -190,7 +190,7 @@ class Scanner(private val db: Db, private val settings: Settings, private val so
                 val looksPrivate = if (cancelled()) null else sorter.privateLook()
                 work(sort, "Checking photos to sort", looksPrivate)
                 if (timing.photos > 0) db.setSetting("timing", listOf(timing.describe(engines.explicitOn, engines.similarityOn), engines.describeWork()).filter { it.isNotEmpty() }.joinToString("\n"))
-                db.setSetting("graphics", graphicsNote())
+                db.setSetting("graphics", Engines.graphicsNote(db))
             } } finally { reader.shutdown() }
         }
         // After a stop too, so the photos done so far can be reviewed. The next scan carries on from there.
@@ -204,12 +204,6 @@ class Scanner(private val db: Db, private val settings: Settings, private val so
     }
 
     private fun isExplicit(p: Photo, limit: Float) = p.privacy ?: ((p.explicit ?: 1f) >= limit)
-
-    /** For Settings: whether each model ran on the graphics chip, and if not, why. */
-    private fun graphicsNote() = listOf("explicit" to "Explicit check", "similarity" to "Similarity").joinToString("\n") { (key, title) ->
-        if (db.setting("gpu4_$key") == "no") "$title: not used (${db.setting("gpu4_${key}_why")})"
-        else "$title: used (${db.setting("gpu4_${key}_way")})"
-    }
 
     private fun analyse(
         engines: Engines, photo: Photo, role: Role, limit: Float,
@@ -270,12 +264,14 @@ class Scanner(private val db: Db, private val settings: Settings, private val so
     }
 
     /**
-     * One early version let the graphics chip's quick way do the explicit check, and that way was
-     * later found to be wrong on some photos. Where it was in use, every score from before is
-     * worked out again, once. A score stays as it is until its new one is ready.
+     * When a way of using the graphics chip is found to be wrong, scores it gave earlier are in
+     * doubt, so every explicit score so far is worked out again, once. That also covers an early
+     * version whose quick way was wrong. A score stays as it is until its new one is ready.
      */
     private fun checkAgain(engines: Engines, cancelled: () -> Boolean, waitIfHot: () -> Unit, report: (ScanProgress) -> Unit) {
         if (!doubtful()) return
+        if (db.setting(Engines.RECHECK) == "needed") { db.setSetting("recheck_from", "0"); db.setSetting("recheck_to", "") }
+        db.setSetting(Engines.RECHECK, "running")
         val from = db.setting("recheck_from")?.toLongOrNull() ?: 0
         val upTo = db.setting("recheck_to")?.toLongOrNull() ?: db.lastScored().also { db.setSetting("recheck_to", "$it") }
         val list = db.scored(from, upTo)
@@ -290,12 +286,18 @@ class Scanner(private val db: Db, private val settings: Settings, private val so
                 // Unreadable now, so its earlier score stays.
             }
             db.setSetting("recheck_from", "${photo.id}")
+            // Another way was found wrong while doing this. The next scan starts it over.
+            if (db.setting(Engines.RECHECK) == "needed") break
         }
-        db.setSetting("recheck", "done")
+        if (db.setting(Engines.RECHECK) == "running") db.setSetting(Engines.RECHECK, "done")
         db.dropPrivateFaces(settings.explicitLimit)
     }
 
-    private fun doubtful() = db.setting("recheck") != "done" && db.setting("gpu3_explicit_why") == "it gave different answers"
+    private fun doubtful() = when (db.setting(Engines.RECHECK)) {
+        "needed", "running" -> true
+        "done" -> false
+        else -> db.setting("gpu3_explicit_why") == "it gave different answers"
+    }
 
     private companion object { const val AHEAD = 3; const val LOOKS = 5; const val LOOK_SIDE = 360f }
 

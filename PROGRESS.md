@@ -25,6 +25,24 @@ explicit check catches explicit photos (only harmless samples are used here).
   separate photos, which LiteRT's graphics code rejects. scripts/build-explicit-graph.py rewrites
   the steps with the same weights. Answers were identical on 15 test pictures, it is quicker on a
   processor too, and a software graphics chip accepts all of it. Not yet timed on the phone.
+- Quick 16-bit way for the explicit check: the numbers that were too big all came from squaring
+  inside its 37 normalising steps. First try, dividing all 37 by 8: on the phone every quick answer
+  was unusable, because one step works with numbers so small that the chip rounded them to zero.
+  Second try: each step has its own scale. The simulation now rounds tiny numbers to zero too, and
+  repeats both phone results (the original mostly right, the first try never). With the second try
+  53 of 53 pictures match. Not yet tried on the phone.
+- Phone, second try: quick mode agrees on 30 of 30 photos and all test pictures, at 146 ms against
+  635 on the processor (precise 286). But a night's scan of 14,607 photos ended on "shared", the
+  slowest way, because one wrong answer rules a way out for good. 1867 ms each on average, 519 with
+  the app open and 1925 in the background, where one processor check took 13 s. Settings now says
+  why each quicker way was given up, also for scans already done.
+- The reasons: 0.623 against 0.271, 0.337 against 0.787 and 0.575 against 0.195. All three are near
+  the limit, where the processor decides anyway. A way is now given up only when it is wrong on a
+  score that would have been believed, or far out. Every way gets a fresh start.
+- Merged on 31 December, the user's choice: PR 9 (Updater versions) and PR 5 (quick mode). PRs 6, 7
+  and 8 build on each other and now include both. The new quick mode rule still needs a phone scan.
+- PR 5 phone timing (112 photos): 869 ms each, but 30 of them were also run on the processor to
+  prove the chip, which adds about 170 ms to the average.
 - Every stage of a scan now shows how far it has got and the time left, on screen and in the
   notification, worked out from the last minute's speed. Settings lists how long each stage took.
 - Screens: going back returns to the same place in a list. On a person's screen a tap shows the
@@ -69,6 +87,9 @@ explicit check catches explicit photos (only harmless samples are used here).
   a long scan keeps the phone awake past 12 hours.
 - Name ideas now put the known
   place and month before less likely subjects.
+- The Updater lists every version of PhotoSort (main, each open pull request by name, releases), says
+  which is installed, and switches between them. Test builds carry their name in the version, such
+  as 0.1.0-pr-8.24d616f, because every one used to say 0.1.0.
 - The Updater can fetch PhotoSort when it is missing. A first version asked for Android's
   "install unknown apps" permission and Play Protect blocked it as harmful on a real phone, so
   that permission is gone and the build now refuses it. With Shizuku the Updater installs in one

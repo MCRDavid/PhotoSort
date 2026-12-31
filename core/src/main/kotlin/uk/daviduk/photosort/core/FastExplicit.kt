@@ -14,9 +14,11 @@ import kotlin.math.ln
  * description of the steps, which scripts/build-explicit-graph.py writes.
  */
 object FastExplicit {
-    const val NAME = "nsfw_image_detector_int8_gpu.tflite"
+    const val NAME = "nsfw_image_detector_int8_gpu3.tflite"
+    /** Made by earlier versions, and no longer needed. */
+    val OLD_NAMES = listOf("nsfw_image_detector_int8_gpu.tflite", "nsfw_image_detector_int8_gpu2.tflite")
     const val WEIGHTS_AT = 1_479_152L
-    const val SHA256 = "600fd631fb61b44836403e35849e205e180fdd78358ce0011fca7bcca273ee22"
+    const val SHA256 = "56899f45e83e42f628a0988545140b4630d9b6abf784dd7d707a016fb38a81eb"
 
     fun build(original: File, steps: InputStream, target: File) {
         val head = GZIPInputStream(steps).use { it.readBytes() }
@@ -47,6 +49,22 @@ object ExplicitScore {
     private fun odds(p: Float) = p.coerceIn(0.001f, 0.999f).let { ln(it / (1 - it)) }
 
     fun agree(a: Float, b: Float) = a.isFinite() && b.isFinite() && abs(odds(a) - odds(b)) <= 1.2f || abs(a - b) <= 0.03f
+
+    /**
+     * Whether the graphics chip's [fast] score is good enough to go on trusting it, given the
+     * processor's [exact] one. The two are never quite alike on a photo that could go either way,
+     * and near [limit] the processor's score is the one used, so there only nonsense counts. Where
+     * the chip would be believed, the two must be close and on the same side.
+     */
+    fun holds(limit: Float, fast: Float, exact: Float): Boolean {
+        if (!fast.isFinite() || !exact.isFinite()) return false
+        val apart = gap(fast, exact)
+        return when {
+            agree(fast, exact) -> true
+            near(limit, fast) -> apart <= 3f
+            else -> apart <= 2f && (fast >= limit) == (exact >= limit) && !near(limit, exact)
+        }
+    }
 
     /** Close enough to [limit] that the slower second opinion is worth having. */
     fun near(limit: Float, score: Float) = !score.isFinite() || abs(odds(score) - odds(limit)) < 1.5f
