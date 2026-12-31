@@ -19,6 +19,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import uk.daviduk.photosort.core.Release
+import uk.daviduk.photosort.core.ReleaseAsset
 import uk.daviduk.photosort.core.UpdateTarget
 
 /** Hands a checked PhotoSort to the user to install. Runs first, on an emulator without PhotoSort. */
@@ -63,6 +65,21 @@ class InstallTest {
         // Opens the phone's own Downloads screen with the file in it.
         DownloadsCopy.open(app)
         waitFor("Downloads did not show the file", 30) { device.hasObject(By.textContains(DownloadsCopy.nameFor(UpdateTarget.PHOTOSORT))) }
+
+        // The list of versions, without asking GitHub.
+        val asset = ReleaseAsset("photosort-app-x.apk", "https://github.com/x", 90_000_000, "a".repeat(64))
+        fun build(tag: String, title: String) = Choice(Release(tag, true, "24d616f8", listOf(asset), "2026-12-31T12:57:59Z"), title)
+        Updates.state.value = UpdaterState(checked = true, choices = listOf(build("latest-debug", ""), build("pr-8", "Full screen photos and a bin"), build("pr-5", "Quick mode")))
+        app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        waitFor("the Updater did not open again", 30) { device.hasObject(By.textContains("PhotoSort Updater")) }
+        val end = SystemClock.uptimeMillis() + 30_000
+        while (!device.hasObject(By.textContains("PR 5: Quick mode")) && SystemClock.uptimeMillis() < end) {
+            device.swipe(device.displayWidth / 2, device.displayHeight * 7 / 10, device.displayWidth / 2, device.displayHeight * 4 / 10, 20)
+            SystemClock.sleep(800)
+        }
+        device.takeScreenshot(File(File("/sdcard/Download/photosort-shots").apply { mkdirs() }, "updater-versions.png"))
+        for (t in listOf("Main version", "PR 8: Full screen", "PR 5: Quick mode", "Build 24d616f")) assertTrue(t, device.hasObject(By.textContains(t)))
+        Updates.state.value = UpdaterState()
     }
 
     /** A little at a time: the whole app does not fit in memory twice. */

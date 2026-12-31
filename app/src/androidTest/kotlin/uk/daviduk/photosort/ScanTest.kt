@@ -156,6 +156,9 @@ class ScanTest {
         assertEquals(good, find("newcat.jpg").explicit!!, 0.001f)
         db.setExplicit(cat.id, 0.02f); scan()
         assertEquals(0.02f, find("newcat.jpg").explicit!!, 0.001f)
+        db.setSetting(Engines.RECHECK, "needed"); scan()
+        assertEquals(good, find("newcat.jpg").explicit!!, 0.001f)
+        assertEquals("done", db.setting(Engines.RECHECK))
 
         // An explicit score at the limit goes to the private queue and loses any faces.
         db.run("UPDATE photo SET explicit=0.5 WHERE id=?", cat.id)

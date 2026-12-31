@@ -34,6 +34,8 @@ data class Release(
     /** For test builds, the full commit they were built from. */
     val commit: String,
     val assets: List<ReleaseAsset>,
+    /** When it was published, such as "2026-12-31T12:57:59Z". */
+    val published: String = "",
 ) {
     fun apk(target: UpdateTarget) = assets.firstOrNull { it.name.startsWith(target.apkPrefix) }
 }
@@ -56,7 +58,16 @@ object ReleaseParser {
                 if (!name.endsWith(".apk") || !url.startsWith(DOWNLOAD_PREFIX) || !SHA.matches(sha)) null
                 else ReleaseAsset(name, url, a.optLong("size"), sha.lowercase())
             }
-            Release(r.optString("tag_name"), r.optBoolean("prerelease"), r.optString("target_commitish"), assets)
+            Release(r.optString("tag_name"), r.optBoolean("prerelease"), r.optString("target_commitish"), assets, r.optString("published_at"))
+        }
+    }
+
+    /** Reads GitHub's list of open pull requests: what each one is called, by its test build's tag. */
+    fun titles(json: String): Map<String, String> {
+        val array = JSONArray(json)
+        return (0 until array.length()).associate { i ->
+            val p = array.getJSONObject(i)
+            "pr-${p.getInt("number")}" to p.optString("title").filterNot { it.isISOControl() }.take(100)
         }
     }
 
@@ -66,8 +77,39 @@ object ReleaseParser {
 /** The installed copy of an app. */
 data class InstalledBuild(val versionName: String, val commit: String, val isRelease: Boolean, val source: String)
 
+/** How one build on GitHub compares with the installed app. */
+enum class Standing { INSTALLED, NEWER_PUSH, OTHER }
+
 object UpdateDecision {
     const val MAIN_TAG = "latest-debug"
+
+    /** Every build of [target] the user can switch to: releases first, then main, then pull requests, newest first. */
+    fun choices(releases: List<Release>, target: UpdateTarget): List<Release> {
+        fun rank(r: Release) = when { r.tag == MAIN_TAG -> 1; r.tag.startsWith("pr-") -> 2; else -> 0 }
+        return releases
+            .filter { it.apk(target) != null && (it.tag == MAIN_TAG || PR.matches(it.tag) || !it.prerelease && it.tag.startsWith("v")) }
+            .sortedWith { a, b ->
+                if (rank(a) != rank(b)) rank(a) - rank(b)
+                else if (rank(a) == 2) b.tag.drop(3).toInt().compareTo(a.tag.drop(3).toInt())
+                else compareVersions(b.tag, a.tag)
+            }
+    }
+
+    fun standing(release: Release, build: InstalledBuild?): Standing {
+        val tag = when {
+            build == null -> null
+            build.isRelease -> "v${build.versionName}"
+            build.source == "main" -> MAIN_TAG
+            else -> build.source
+        }
+        return when {
+            tag != release.tag -> Standing.OTHER
+            build!!.isRelease || release.commit.equals(build.commit, ignoreCase = true) -> Standing.INSTALLED
+            else -> Standing.NEWER_PUSH
+        }
+    }
+
+    private val PR = Regex("pr-[0-9]{1,8}")
 
     /** The newer release for [target], or null when up to date or none exists. */
     fun decide(releases: List<Release>, target: UpdateTarget, build: InstalledBuild): Release? {
