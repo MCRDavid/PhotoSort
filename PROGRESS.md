@@ -44,6 +44,9 @@ explicit check catches explicit photos (only harmless samples are used here).
   a long scan keeps the phone awake past 12 hours.
 - Name ideas now put the known
   place and month before less likely subjects.
+- The Updater lists every version of PhotoSort (main, each open pull request by name, releases), says
+  which is installed, and switches between them. Test builds carry their name in the version, such
+  as 0.1.0-pr-8.24d616f, because every one used to say 0.1.0.
 - The Updater can fetch PhotoSort when it is missing. A first version asked for Android's
   "install unknown apps" permission and Play Protect blocked it as harmful on a real phone, so
   that permission is gone and the build now refuses it. With Shizuku the Updater installs in one

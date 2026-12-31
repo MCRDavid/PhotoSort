@@ -79,6 +79,23 @@ class CoreTest {
         assertNull(UpdateDecision.decide(test, UpdateTarget.PHOTOSORT, release))
     }
 
+    @Test fun everyBuildCanBeChosen() {
+        fun r(tag: String, commit: String = "c") = ReleaseParser.parse(releasesJson(tag, !tag.startsWith("v"), commit)).single()
+        val all = listOf(r("pr-9"), r("latest-debug"), r("v0.9.0"), r("pr-10", "abc"), r("odd"), r("pr-x"), r("v0.10.0"))
+        assertEquals(listOf("v0.10.0", "v0.9.0", "latest-debug", "pr-10", "pr-9"), UpdateDecision.choices(all, UpdateTarget.PHOTOSORT).map { it.tag })
+        assertTrue(UpdateDecision.choices(all, UpdateTarget.UPDATER).isEmpty())
+        val build = InstalledBuild("0.1.0-pr-10.abc", "ABC", false, "pr-10")
+        assertEquals(Standing.INSTALLED, UpdateDecision.standing(r("pr-10", "abc"), build))
+        assertEquals(Standing.NEWER_PUSH, UpdateDecision.standing(r("pr-10", "def"), build))
+        assertEquals(Standing.OTHER, UpdateDecision.standing(r("pr-9", "abc"), build))
+        assertEquals(Standing.INSTALLED, UpdateDecision.standing(r("latest-debug", "abc"), build.copy(source = "main")))
+        assertEquals(Standing.INSTALLED, UpdateDecision.standing(r("v0.9.0"), InstalledBuild("0.9.0", "", true, "release")))
+        assertEquals(Standing.OTHER, UpdateDecision.standing(r("v0.9.0"), null))
+        // After switching, updates come from the build that was picked.
+        assertEquals("pr-9", UpdateDecision.decide(all, UpdateTarget.PHOTOSORT, build.copy(source = "pr-9"))!!.tag)
+        assertEquals(mapOf("pr-8" to "Bin"), ReleaseParser.titles("""[{"number":8,"title":"Bin"}]"""))
+    }
+
     @Test fun apkWithoutPublishedHashIsIgnored() {
         assertNull(ReleaseParser.parse(releasesJson("v2.0.0", false, "main", "")).single().apk(UpdateTarget.PHOTOSORT))
     }

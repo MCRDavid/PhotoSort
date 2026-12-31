@@ -21,6 +21,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -41,9 +42,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import rikka.shizuku.Shizuku
+import uk.daviduk.photosort.core.InstalledBuild
 import uk.daviduk.photosort.core.ModelFiles
+import uk.daviduk.photosort.core.Standing
+import uk.daviduk.photosort.core.UpdateDecision
 import uk.daviduk.photosort.core.UpdateTarget
 
 class MainActivity : ComponentActivity() {
@@ -97,15 +106,20 @@ class MainActivity : ComponentActivity() {
                         Button({ Updates.check() }, enabled = state.busy == null) { Text("Find PhotoSort") }
                     }
                 }
+                state.saved?.let { target ->
+                    item {
+                        Block {
+                            Text("Finish installing ${target.title}${state.savedTag?.let { ", ${buildName(it)}" }.orEmpty()}", style = MaterialTheme.typography.titleMedium)
+                            Text("Tap ${DownloadsCopy.nameFor(target)} in Downloads. Android then asks whether to install it. The first time, it may ask you to allow installs from your file app.")
+                            Button({ try { DownloadsCopy.open(this@MainActivity) } catch (_: Exception) {} }) { Text("Open Downloads") }
+                        }
+                    }
+                }
                 items(state.updates, key = { it.target.name }) { u ->
                     val fresh = Updates.installed(u.target) == null
                     Block {
                         Text(if (fresh) "Install ${u.target.title}" else "Update for ${u.target.title}", style = MaterialTheme.typography.titleMedium)
-                        Text("Build ${u.tag}, ${(u.asset.bytes / 1_000_000).coerceAtLeast(1)} MB")
-                        if (state.saved == u.target) {
-                            Text("Tap ${DownloadsCopy.nameFor(u.target)} in Downloads. Android then asks whether to install it. The first time, it may ask you to allow installs from your file app.")
-                            Button({ try { DownloadsCopy.open(this@MainActivity) } catch (_: Exception) {} }) { Text("Open Downloads") }
-                        }
+                        Text("${buildName(u.tag)}, ${(u.asset.bytes / 1_000_000).coerceAtLeast(1)} MB")
                         val again = state.saved == u.target
                         val label = if (again) "Download again" else if (Updates.shizukuReady()) (if (fresh) "Install" else "Update") else "Download"
                         if (again) TextButton({ chosen = u; confirm = "update" }, enabled = state.busy == null) { Text(label) }
@@ -132,8 +146,30 @@ class MainActivity : ComponentActivity() {
                 }
                 item {
                     Block {
+                        val now = remember(state, resumed) { Updates.build(UpdateTarget.PHOTOSORT.packageName) }
+                        Text("Versions of PhotoSort", style = MaterialTheme.typography.titleMedium)
+                        Text("Switch whenever you like. Your folders, choices and scan results stay. PhotoSort then gets updates for the version you picked.")
+                        if (state.choices.isEmpty()) OutlinedButton({ Updates.check() }, enabled = state.busy == null) { Text("Show versions") }
+                        state.choices.forEach { c ->
+                            HorizontalDivider()
+                            val r = c.release
+                            val standing = UpdateDecision.standing(r, now)
+                            Text(buildName(r.tag) + if (c.title.isEmpty()) "" else ": ${c.title}", fontWeight = FontWeight.SemiBold)
+                            Text(listOfNotNull(
+                                "Build ${r.commit.take(7)}".takeIf { r.prerelease }, whenBuilt(r.published),
+                                when (standing) { Standing.INSTALLED -> "installed"; Standing.NEWER_PUSH -> "installed, with an update ready"; Standing.OTHER -> null },
+                            ).joinToString(", "))
+                            if (standing != Standing.INSTALLED) OutlinedButton({
+                                chosen = AppUpdate(UpdateTarget.PHOTOSORT, r.tag, r.apk(UpdateTarget.PHOTOSORT)!!)
+                                confirm = if (standing == Standing.OTHER && now != null) "switch" else "update"
+                            }, enabled = state.busy == null) { Text(when { now == null -> "Install"; standing == Standing.OTHER -> "Switch to this"; else -> "Update" }) }
+                        }
+                    }
+                }
+                item {
+                    Block {
                         Text("Updates", style = MaterialTheme.typography.titleMedium)
-                        UpdateTarget.entries.forEach { t -> Text("${t.title}: ${Updates.installed(t)?.versionName ?: "not installed"}") }
+                        UpdateTarget.entries.forEach { t -> Text("${t.title}: ${Updates.build(t.packageName)?.let(::describe) ?: "not installed"}") }
                         OutlinedButton({ Updates.check() }, enabled = state.busy == null) { Text("Check now") }
                     }
                 }
@@ -158,11 +194,31 @@ class MainActivity : ComponentActivity() {
                 }
                 DownloadService.start(this)
             }
+            "switch" -> chosen?.let { u ->
+                Ask("Switch PhotoSort to ${buildName(u.tag)}?", "${u.asset.bytes / 1_000_000} MB from GitHub. It is checked first, then ${if (Updates.shizukuReady()) "installed through Shizuku" else "saved to your Downloads for you to open"}. A scan stops, and carries on from there when you start it again.$mobile", if (Updates.shizukuReady()) "Download and switch" else "Download", { confirm = null }) { Updates.install(u) }
+            }
             "update" -> chosen?.let { u ->
                 Ask(if (missing && u.target == UpdateTarget.PHOTOSORT) "Install ${u.target.title}?" else "Update ${u.target.title}?", "${u.asset.bytes / 1_000_000} MB from GitHub. It is checked first, then ${if (Updates.shizukuReady()) "installed through Shizuku" else "saved to your Downloads for you to open"}.$mobile", if (Updates.shizukuReady()) "Download and install" else "Download", { confirm = null }) { Updates.install(u) }
             }
         }
     }
+
+    private fun buildName(tag: String) = when {
+        tag == UpdateDecision.MAIN_TAG -> "Main version"
+        tag.startsWith("pr-") -> "PR ${tag.drop(3)}"
+        else -> "Release $tag"
+    }
+
+    private fun describe(b: InstalledBuild) = when {
+        b.isRelease -> "release ${b.versionName}"
+        b.source == "main" -> "main version, build ${b.commit.take(7)}"
+        b.source.startsWith("pr-") -> "PR ${b.source.drop(3)}, build ${b.commit.take(7)}"
+        else -> "${b.source} build"
+    }
+
+    private fun whenBuilt(published: String) = try {
+        DateTimeFormatter.ofPattern("d MMM HH:mm", Locale.UK).format(Instant.parse(published).atZone(ZoneId.systemDefault()))
+    } catch (_: Exception) { null }
 
     @Composable
     private fun Block(content: @Composable ColumnScope.() -> Unit) = Card(Modifier.fillMaxWidth()) {
