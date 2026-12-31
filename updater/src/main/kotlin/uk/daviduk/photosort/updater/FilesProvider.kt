@@ -11,6 +11,7 @@ import android.os.ParcelFileDescriptor
 import android.os.Process
 import java.io.FileNotFoundException
 import uk.daviduk.photosort.core.ModelFiles
+import uk.daviduk.photosort.core.UpdateTarget
 
 /** Hands checked model files to PhotoSort, read only. Answers no other app. */
 class FilesProvider : ContentProvider() {
@@ -20,7 +21,7 @@ class FilesProvider : ContentProvider() {
         val caller = Binder.getCallingUid()
         if (caller != Process.myUid() &&
             context!!.packageManager.checkSignatures(caller, Process.myUid()) != PackageManager.SIGNATURE_MATCH
-        ) throw SecurityException("Only PhotoSort may use this")
+        ) throw SecurityException("Only PhotoSort and DownloadSort may use this")
     }
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
@@ -30,7 +31,8 @@ class FilesProvider : ContentProvider() {
                 Updates.checkIfDue()
                 return Bundle().apply {
                     putStringArray("models", ModelFiles.ALL.filter(Updates::hasModel).map { it.name }.toTypedArray())
-                    putBoolean("update", Updates.state.value.updates.isNotEmpty())
+                    // Only news about the app that asks, or about this one. Android vouches for the caller's name.
+                    putBoolean("update", Updates.state.value.updates.any { it.target == UpdateTarget.UPDATER || it.target.packageName == callingPackage })
                 }
             }
             "imported" -> ModelFiles.byName(arg)?.let(Updates::modelImported)
