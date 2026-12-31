@@ -30,10 +30,13 @@ explicit check catches explicit photos (only harmless samples are used here).
 - Large collections, after a night's scan of about 14,000 photos ended in a crash:
   - Grouping faces kept every matching pair in memory: 485 MB for one person in 4,000 photos and
     another in 4,000. Now 80 MB, four times as quick, and the same groups in 60 random trials.
-    Very likely the crash, but not proven, because the phone's own record was not seen.
-  - Suggestions held the database until they were done, so a second change froze the screen. They
+    It was not proven to be the crash: Android calls that one a crash inside a library.
+  - Confirmed by the phone's own record of 30 December: suggestions held the database until they were done, so a second change froze the screen. They
     are now worked out first and saved in one short step, start again when something changes, and
     never overwrite what the user did meanwhile. The user's changes run off the screen's thread.
+  - Settings > Last problem also reads Android's report of a crash inside a library: the signal and
+    the names of the functions, never its memory, open files or logs. Next: read the one from
+    31 December, 08:36.
   - Settings > Last problem says why PhotoSort last stopped, without messages that could name a photo.
   - The scan rests about half the time while Android says the phone is warm.
 - The scan says why a part is slower (proving the graphics chip, checking earlier photos again).
