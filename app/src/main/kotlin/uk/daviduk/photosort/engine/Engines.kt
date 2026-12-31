@@ -103,7 +103,7 @@ internal class ImageModel(
  * A model that uses the graphics chip when that is safe. Some phones run a model there without
  * an error but get the numbers wrong, so the processor marks its work: on test pictures, on the
  * first real photos of every scan, on one in [EVERY] after that, and whenever [unsure] says so.
- * One wrong answer and that way of using the chip is never used again: the next, more exact way
+ * One answer that [same] calls wrong and that way of using the chip is never used again: the next, more exact way
  * gets its turn, and after the last one the processor does everything.
  */
 /** A way of using the graphics chip. */
