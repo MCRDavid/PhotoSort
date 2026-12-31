@@ -10,6 +10,7 @@ import java.net.URL
 import uk.daviduk.photosort.core.AllowedHosts
 import uk.daviduk.photosort.core.Release
 import uk.daviduk.photosort.core.ReleaseParser
+import uk.daviduk.photosort.core.Repo
 import uk.daviduk.photosort.core.VerifiedCopy
 
 /**
@@ -17,15 +18,12 @@ import uk.daviduk.photosort.core.VerifiedCopy
  * no account, token or identifier is sent. Blocking: use a background thread.
  */
 object Net {
-    private const val RELEASES = "https://api.github.com/repos/MCRDavid/PhotoSort/releases?per_page=30"
     private const val MAX_LIST_BYTES = 5_000_000
 
-    private const val PULLS = "https://api.github.com/repos/MCRDavid/PhotoSort/pulls?state=open&per_page=50"
-
-    fun releases(): List<Release> = ReleaseParser.parse(read(RELEASES))
+    fun releases(repo: Repo): List<Release> = ReleaseParser.parse(read("https://api.github.com/repos/${repo.path}/releases?per_page=30"), repo)
 
     /** What each open pull request is called, by tag. */
-    fun titles(): Map<String, String> = ReleaseParser.titles(read(PULLS))
+    fun titles(repo: Repo): Map<String, String> = ReleaseParser.titles(read("https://api.github.com/repos/${repo.path}/pulls?state=open&per_page=50"))
 
     private fun read(url: String): String = open(url, "application/vnd.github+json") { conn ->
         val out = java.io.ByteArrayOutputStream()

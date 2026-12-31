@@ -18,6 +18,7 @@ import uk.daviduk.photosort.core.ModelFile
 import uk.daviduk.photosort.core.ModelFiles
 import uk.daviduk.photosort.core.Release
 import uk.daviduk.photosort.core.ReleaseAsset
+import uk.daviduk.photosort.core.Repo
 import uk.daviduk.photosort.core.UpdateDecision
 import uk.daviduk.photosort.core.UpdateTarget
 import uk.daviduk.photosort.core.VerifiedCopy
@@ -26,8 +27,8 @@ enum class CheckMode(val title: String) { NEVER("Never"), WIFI("On Wi-Fi only"),
 
 class AppUpdate(val target: UpdateTarget, val tag: String, val asset: ReleaseAsset)
 
-/** A build of PhotoSort on GitHub, and what it is for. */
-class Choice(val release: Release, val title: String)
+/** A build of [target] on GitHub, and what it is for. */
+class Choice(val target: UpdateTarget, val release: Release, val title: String)
 
 data class UpdaterState(
     val busy: String? = null,
@@ -35,7 +36,7 @@ data class UpdaterState(
     val progress: Float? = null,
     val message: String? = null,
     val updates: List<AppUpdate> = emptyList(),
-    /** Every build of PhotoSort that can be switched to. */
+    /** Every build of either app that can be switched to. */
     val choices: List<Choice> = emptyList(),
     /** Checked and in Downloads, waiting for the user to open it. */
     val saved: UpdateTarget? = null,
@@ -48,6 +49,8 @@ data class UpdaterState(
 
 /** Model downloads and app updates. Nothing is installed until the user confirms. */
 object Updates {
+    /** The apps this one looks after, besides itself. */
+    val APPS = listOf(UpdateTarget.PHOTOSORT, UpdateTarget.DOWNLOADSORT)
     val state = MutableStateFlow(UpdaterState())
     private lateinit var context: Context
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -124,23 +127,21 @@ object Updates {
         job = scope.launch {
             set("Checking GitHub", null)
             try {
-                val releases = Net.releases()
+                val releases = Repo.entries.associateWith(Net::releases)
                 prefs.edit().putLong("last_check", System.currentTimeMillis()).apply()
+                val me = build(context.packageName)
                 val found = UpdateTarget.entries.mapNotNull { t ->
-                    // PhotoSort can be installed from here too: the same kind of build as this app.
-                    val build = build(t.packageName)
-                        ?: build(context.packageName)?.copy(versionName = "0", commit = "") ?: return@mapNotNull null
-                    UpdateDecision.decide(releases, t, build)?.let { AppUpdate(t, it.tag, it.apk(t)!!) }
+                    // An app that is missing can be installed from here too.
+                    val build = build(t.packageName) ?: me?.let { UpdateDecision.startingPoint(it, t) } ?: return@mapNotNull null
+                    UpdateDecision.decide(releases.getValue(t.repo), t, build)?.let { AppUpdate(t, it.tag, it.apk(t)!!) }
                 }
                 // Only names for the list, so carry on without them if GitHub will not say.
-                val titles = try { Net.titles() } catch (_: Exception) { emptyMap() }
-                val choices = UpdateDecision.choices(releases, UpdateTarget.PHOTOSORT).map { Choice(it, titles[it.tag].orEmpty()) }
+                val titles = Repo.entries.associateWith { r -> try { Net.titles(r) } catch (_: Exception) { emptyMap() } }
+                val choices = APPS.flatMap { t ->
+                    UpdateDecision.choices(releases.getValue(t.repo), t).map { Choice(t, it, titles.getValue(t.repo)[it.tag].orEmpty()) }
+                }
                 state.value = state.value.copy(updates = found, choices = choices, checked = true)
-                end(when {
-                    found.isNotEmpty() -> null
-                    installed(UpdateTarget.PHOTOSORT) == null -> "GitHub has no PhotoSort build for this Updater yet."
-                    else -> "Both apps are up to date."
-                })
+                end(if (found.isEmpty()) "Everything you have installed is up to date." else null)
             } catch (e: Exception) {
                 end("Could not check for updates: ${e.message}")
             }
@@ -229,8 +230,8 @@ object Updates {
         val target = UpdateTarget.entries.firstOrNull { it.packageName == packageName } ?: return null
         val info = installed(target) ?: return null
         val meta = info.applicationInfo?.metaData
-        val source = meta?.getString("photosort.source") ?: "release"
-        return InstalledBuild(info.versionName.orEmpty(), meta?.getString("photosort.commit").orEmpty().removePrefix("sha-"), source == "release", source)
+        val source = meta?.getString("${target.repo.buildKey}.source") ?: "release"
+        return InstalledBuild(info.versionName.orEmpty(), meta?.getString("${target.repo.buildKey}.commit").orEmpty().removePrefix("sha-"), source == "release", source)
     }
 
     private fun set(busy: String, progress: Float?) { state.value = state.value.copy(busy = busy, progress = progress, message = null) }

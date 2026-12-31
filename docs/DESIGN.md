@@ -5,7 +5,7 @@
 | App | Internet | Photos and files | Job |
 | --- | --- | --- | --- |
 | PhotoSort (`uk.daviduk.photosort`) | **No permission** | All files access | Scan, suggest, review, move |
-| PhotoSort Updater (`uk.daviduk.photosort.updater`) | Yes | **No permission** | Download models and app updates |
+| PhotoSort Updater (`uk.daviduk.photosort.updater`) | Yes | **No permission** | Download models and app updates, for PhotoSort and DownloadSort |
 
 Android has no way to limit an app to certain sites. Splitting the work means the app
 that can read photos cannot go online, and Android itself enforces that. The build
@@ -15,6 +15,11 @@ if the Updater's contains any photo or storage permission.
 PhotoSort sends the Updater nothing about photos. It asks two fixed questions: "is a
 model file ready?" and "is there an update?". The Updater answers only apps signed with
 the same key.
+
+The Updater also looks after [DownloadSort](https://github.com/MCRDavid/DownloadSort), the same
+author's app for clearing out Downloads. Each app's builds come only from its own repository, because
+both number their pull requests from 1. An app that is not installed yet is offered from `main`, or can be
+picked from its list of versions. DownloadSort has no models yet, so models are still PhotoSort's only.
 
 ## Trust in downloads
 
