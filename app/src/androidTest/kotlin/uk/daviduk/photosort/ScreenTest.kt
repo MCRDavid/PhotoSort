@@ -44,18 +44,24 @@ class ScreenTest {
         throw AssertionError("\"$text\" is not on screen. On screen: $seen")
     }
 
-    /** Scrolls down until [text] shows. */
+    /** Drags the list by a third of the screen and lets it come to rest. A tap on a moving list only stops it. */
+    private fun drag(down: Boolean) {
+        val low = device.displayHeight * 7 / 10; val high = device.displayHeight * 4 / 10
+        device.swipe(device.displayWidth / 2, if (down) low else high, device.displayWidth / 2, if (down) high else low, 20)
+        device.waitForIdle()
+        SystemClock.sleep(800)
+    }
+
+    /** Scrolls until [text] shows, first down and then up, because screens stay where they were scrolled to. */
     private fun reach(text: String): UiObject2 {
-        repeat(8) {
-            device.findObject(By.textContains(text))?.let { if (it.visibleBounds.height() > 20 && it.visibleBounds.bottom < device.displayHeight * 0.93) return it }
-            device.swipe(device.displayWidth / 2, device.displayHeight * 7 / 10, device.displayWidth / 2, device.displayHeight * 4 / 10, 20)
-            device.waitForIdle()
-        }
-        // Screens stay where they were scrolled to, so it may be further up.
-        repeat(10) {
-            device.findObject(By.textContains(text))?.let { if (it.visibleBounds.height() > 20 && it.visibleBounds.top > device.displayHeight * 0.13) return it }
-            device.swipe(device.displayWidth / 2, device.displayHeight * 4 / 10, device.displayWidth / 2, device.displayHeight * 7 / 10, 20)
-            device.waitForIdle()
+        // The screen may still be opening.
+        device.wait(Until.hasObject(By.textContains(text)), 2000)
+        for (down in List(8) { true } + List(10) { false }) {
+            device.findObject(By.textContains(text))?.let {
+                val b = it.visibleBounds
+                if (b.height() > 20 && b.bottom < device.displayHeight * 0.93 && b.top > device.displayHeight * 0.13) return it
+            }
+            drag(down)
         }
         return find(text, 2000)
     }
@@ -160,8 +166,7 @@ class ScreenTest {
         find("Put back 1 photo"); assertTrue(coffee.exists())
         repeat(2) { find("Back").click(); device.waitForIdle() }
 
-        device.swipe(device.displayWidth / 2, device.displayHeight * 7 / 10, device.displayWidth / 2, device.displayHeight * 4 / 10, 20)
-        SystemClock.sleep(1500)
+        drag(down = true)
         val before = find("Settings").visibleBounds
         find("Settings").click()
         find("Explicit check limit"); picture("settings")
