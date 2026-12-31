@@ -7,6 +7,7 @@ import java.io.File
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import uk.daviduk.photosort.core.CrashReport
 
 /**
  * Why PhotoSort last stopped by itself, for Settings. Only kinds of error and names from the
@@ -32,7 +33,11 @@ class Problems(private val context: Context, private val build: String) {
     fun read(): String? {
         val own = if (file.exists()) file.readText() else null
         val android = context.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(null, 0, 8)
-            .mapNotNull { e -> kind(e.reason)?.let { "${time(e.timestamp)}, $it, using ${e.pss / 1024} MB" + if (e.reason == ApplicationExitInfo.REASON_ANR) stuckAt(e) else "" } }
+            .mapNotNull { e -> kind(e.reason)?.let { "${time(e.timestamp)}, $it" + (if (e.pss > 0) ", using ${e.pss / 1024} MB" else "") + when (e.reason) {
+                ApplicationExitInfo.REASON_ANR -> stuckAt(e)
+                ApplicationExitInfo.REASON_CRASH_NATIVE -> crashedAt(e)
+                else -> ""
+            } } }
             .take(3)
         return (listOfNotNull(own) + if (android.isEmpty()) emptyList() else listOf("Android's own notes\n" + android.joinToString("\n")))
             .joinToString("\n\n").ifEmpty { null }
@@ -48,6 +53,12 @@ class Problems(private val context: Context, private val build: String) {
         else -> null
     }
 
+    /** Which part of which library, from the report Android kept. */
+    private fun crashedAt(e: ApplicationExitInfo): String = try {
+        e.traceInputStream?.use { CrashReport.summary(it.readNBytes(MAX_REPORT)) }?.let { "\n" + it.prependIndent("  ") }
+            ?: "\n  Android kept no report"
+    } catch (_: Exception) { "" }
+
     /** What the screen's own thread was waiting for. */
     private fun stuckAt(e: ApplicationExitInfo): String = try {
         val lines = e.traceInputStream?.bufferedReader()?.useLines { all ->
@@ -59,6 +70,8 @@ class Problems(private val context: Context, private val build: String) {
     private fun time(at: Long) = DateTimeFormatter.ofPattern("d MMM HH:mm").format(Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()))
 
     companion object {
+        private const val MAX_REPORT = 20_000_000
+
         fun describe(e: Throwable): String = generateSequence(e) { it.cause }.take(3).joinToString("\ncaused by ") { t ->
             t.javaClass.name + t.stackTrace.take(12).joinToString("") { "\n  at $it" }
         }
