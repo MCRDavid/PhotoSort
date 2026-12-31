@@ -25,6 +25,22 @@ explicit check catches explicit photos (only harmless samples are used here).
   separate photos, which LiteRT's graphics code rejects. scripts/build-explicit-graph.py rewrites
   the steps with the same weights. Answers were identical on 15 test pictures, it is quicker on a
   processor too, and a software graphics chip accepts all of it. Not yet timed on the phone.
+- Quick 16-bit way for the explicit check: the numbers that were too big all came from squaring
+  inside its 37 normalising steps. First try, dividing all 37 by 8: on the phone every quick answer
+  was unusable, because one step works with numbers so small that the chip rounded them to zero.
+  Second try: each step has its own scale. The simulation now rounds tiny numbers to zero too, and
+  repeats both phone results (the original mostly right, the first try never). With the second try
+  53 of 53 pictures match. Not yet tried on the phone.
+- Phone, second try: quick mode agrees on 30 of 30 photos and all test pictures, at 146 ms against
+  635 on the processor (precise 286). But a night's scan of 14,607 photos ended on "shared", the
+  slowest way, because one wrong answer rules a way out for good. 1867 ms each on average, 519 with
+  the app open and 1925 in the background, where one processor check took 13 s. Settings now says
+  why each quicker way was given up, also for scans already done.
+- The reasons: 0.623 against 0.271, 0.337 against 0.787 and 0.575 against 0.195. All three are near
+  the limit, where the processor decides anyway. A way is now given up only when it is wrong on a
+  score that would have been believed, or far out. Every way gets a fresh start.
+- PR 5 phone timing (112 photos): 869 ms each, but 30 of them were also run on the processor to
+  prove the chip, which adds about 170 ms to the average.
 - Fourth phone timing (113 photos): 714 ms each, both big models on the graphics chip. The chip
   test on the phone: explicit check 302 ms the exact way against 696, right on 30 of 30 photos.
   The quick way was wrong on 6 of 30, so scores from the version that used it are worked out

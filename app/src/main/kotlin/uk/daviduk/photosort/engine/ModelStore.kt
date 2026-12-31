@@ -27,6 +27,8 @@ class ModelStore(private val context: Context) {
     /** The explicit check in the form the graphics chip accepts, or as it came if that cannot be made. */
     fun explicitForGraphics(): File {
         val fast = File(dir, FastExplicit.NAME)
+        // 91 MB, and only ever a copy this app made.
+        FastExplicit.OLD_NAMES.forEach { File(dir, it).delete() }
         // Only ever put there after its SHA-256 matched.
         if (fast.length() == ModelFiles.EXPLICIT.bytes) return fast
         return try {

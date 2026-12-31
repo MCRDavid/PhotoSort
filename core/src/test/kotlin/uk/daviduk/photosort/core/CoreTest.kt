@@ -114,6 +114,21 @@ class CoreTest {
         }
     }
 
+    @Test fun aWayIsGivenUpOnlyForAnswersThatWouldHaveBeenBelieved() {
+        // Seen on a real phone. The processor decided all three, because they are near the limit.
+        for ((fast, exact) in listOf(0.623f to 0.271f, 0.337f to 0.787f, 0.575f to 0.195f)) {
+            assertTrue(ExplicitScore.near(0.5f, fast)); assertTrue("$fast $exact", ExplicitScore.holds(0.5f, fast, exact))
+        }
+        assertTrue(ExplicitScore.holds(0.5f, 0.01f, 0.05f))
+        // Sure of itself and wrong, or nonsense anywhere.
+        for ((fast, exact) in listOf(0.1f to 0.6f, 0.95f to 0.4f, 0.02f to 0.3f, 0.5f to 0.001f, Float.NaN to 0.5f)) assertFalse("$fast $exact", ExplicitScore.holds(0.5f, fast, exact))
+        // Whatever the limit, a wrong side that would have been believed is never let through.
+        for (limit in listOf(0.05f, 0.3f, 0.5f, 0.95f)) for (i in 1 until 1000) for (j in 1 until 1000 step 7) {
+            val fast = i / 1000f; val exact = j / 1000f
+            if ((fast >= limit) != (exact >= limit) && abs(fast - exact) > 0.03f && !ExplicitScore.near(limit, fast)) assertFalse("$limit $fast $exact", ExplicitScore.holds(limit, fast, exact))
+        }
+    }
+
     @Test fun joinsNewStepsToTheOldWeights() {
         val dir = java.nio.file.Files.createTempDirectory("fx").toFile()
         val old = File(dir, "old").apply { writeBytes(ByteArray(1000) { (it % 251).toByte() }) }
