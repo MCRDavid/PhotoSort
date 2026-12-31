@@ -87,6 +87,30 @@ class MoverTest {
         assertTrue(moved.exists())
     }
 
+    @Test fun deletedPhotosWaitInTheBinUntilItIsEmptied() {
+        val a = photo("a.jpg"); val b = photo("b.jpg", 1); val sha = TestFiles.sha(a)
+        val ids = listOf(id(a), id(b)); val photos = ids.map { db.photo(it)!! }
+        val bin = Mover.binFor(a.path)
+        try {
+            val first = mover.toBin(photos.take(1)); val second = mover.toBin(photos.drop(1))
+            assertFalse(a.exists() || b.exists())
+            assertTrue(File(bin, ".nomedia").exists())
+            assertEquals("the bin must never be learnt from", Role.NONE, db.folders().first { it.path == bin.path }.role)
+            assertTrue("nor offered as a folder", uk.daviduk.photosort.scan.Folders.find().none { it.path == bin.path })
+            assertEquals(2, mover.inBin().size)
+            assertEquals(1, mover.undo(db.moves(first.batch)).moved)
+            assertEquals(sha, TestFiles.sha(a))
+
+            // Only what is still in the bin goes, even when asked to delete the one put back.
+            val other = File(bin, "not-ours.jpg").apply { writeText("x") }
+            assertEquals(1, mover.emptyBin(db.moves()))
+            assertTrue(a.exists() && other.exists())
+            assertEquals(emptyList<Any>(), mover.inBin())
+            assertEquals(Mover.EMPTIED, db.moves(second.batch).single().note)
+            assertEquals("nothing left to put back", 0, mover.undo(db.moves(second.batch)).moved)
+        } finally { bin.deleteRecursively() }
+    }
+
     @Test fun recoversAfterACrash() {
         // The app stopped after the rename but before writing "done".
         val f = photo("c.jpg"); val photoId = id(f); val target = File(cats, "c.jpg")

@@ -27,6 +27,11 @@ explicit check catches explicit photos (only harmless samples are used here).
   processor too, and a software graphics chip accepts all of it. Not yet timed on the phone.
 - Every stage of a scan now shows how far it has got and the time left, on screen and in the
   notification, worked out from the last minute's speed. Settings lists how long each stage took.
+- Screens: going back returns to the same place in a list. On a person's screen a tap shows the
+  whole photo, and several wrong faces can be taken out at once. Holding a photo shows it full
+  screen wherever a tap selects it.
+- Deleting, chosen by the user on 31 December 2026: a photo goes to `.PhotoSort bin` and can be put
+  back until the bin is emptied, which asks again. This replaces the rule that nothing is deleted.
 - Large collections, after a night's scan of about 14,000 photos ended in a crash:
   - Grouping faces kept every matching pair in memory: 485 MB for one person in 4,000 photos and
     another in 4,000. Now 80 MB, four times as quick, and the same groups in 60 random trials.

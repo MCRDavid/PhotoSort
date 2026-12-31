@@ -8,10 +8,12 @@ data class FoundFolder(val path: String, val photos: Int, val hidden: Boolean)
 
 /** Finds folders with photos anywhere in the phone's shared storage. Reads names only. */
 object Folders {
+    /** Where photos the user deletes wait until the bin is emptied. */
+    const val BIN = ".PhotoSort bin"
     val root: File get() = Environment.getExternalStorageDirectory()
 
     /** Other apps' private data and system bins, which are not the user's albums. */
-    private val skipNames = setOf(".thumbnails", ".trash", ".trashed", ".recycle", ".globaltrash", ".cache", "cache", ".face")
+    private val skipNames = setOf(".thumbnails", ".trash", ".trashed", ".recycle", ".globaltrash", ".cache", "cache", ".face", BIN.lowercase())
 
     fun photosIn(folder: File): List<File>? =
         folder.listFiles { f -> MovePlanner.isPhoto(f.name) && f.isFile }?.sortedBy { it.name }

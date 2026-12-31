@@ -51,6 +51,12 @@ class ScreenTest {
             device.swipe(device.displayWidth / 2, device.displayHeight * 7 / 10, device.displayWidth / 2, device.displayHeight * 4 / 10, 20)
             device.waitForIdle()
         }
+        // Screens stay where they were scrolled to, so it may be further up.
+        repeat(10) {
+            device.findObject(By.textContains(text))?.let { if (it.visibleBounds.height() > 20 && it.visibleBounds.top > device.displayHeight * 0.13) return it }
+            device.swipe(device.displayWidth / 2, device.displayHeight * 4 / 10, device.displayWidth / 2, device.displayHeight * 7 / 10, 20)
+            device.waitForIdle()
+        }
         return find(text, 2000)
     }
 
@@ -140,8 +146,26 @@ class ScreenTest {
         // The picture loads a moment after the words.
         assertNotNull(device.wait(Until.findObject(By.desc("Private photo, blurred")), 10_000)); picture("private")
         find("Back").click()
-        reach("Settings").click()
+        // Delete one photo from its full screen view, then put it back.
+        reach("Groups").click()
+        find("Cat cafe").click()
+        find("hold one to see it full screen")
+        device.wait(Until.findObject(By.desc("coffee0.jpg")), 10_000).longClick()
+        val coffee = File(inbox, "coffee0.jpg")
+        find("Close"); picture("full-screen"); device.findObject(By.text("Delete")).click()
+        find("Delete 1 photo?"); assertTrue(coffee.exists())
+        device.findObjects(By.text("Delete")).last().click()
+        find("moved to the bin"); picture("deleted"); assertFalse(coffee.exists())
+        device.findObject(By.text("Undo")).click()
+        find("Put back 1 photo"); assertTrue(coffee.exists())
+        repeat(2) { find("Back").click(); device.waitForIdle() }
+
+        val before = reach("Settings").visibleBounds
+        device.findObject(By.text("Settings")).click()
         find("Explicit check limit"); picture("settings")
+        find("Back").click(); find("PhotoSort"); SystemClock.sleep(1500)
+        assertEquals("home did not stay where it was", before.top.toFloat(), find("Settings").visibleBounds.top.toFloat(), 60f)
+        find("Settings").click(); find("Explicit check limit")
         reach("Graphics chip"); reach("Copy").click(); picture("timings")
         reach("Start test").click()
         // The result is long, so its Copy button can start below the screen.

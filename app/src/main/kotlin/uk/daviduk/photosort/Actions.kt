@@ -17,8 +17,12 @@ import uk.daviduk.photosort.data.Role
 import uk.daviduk.photosort.move.Move
 import uk.daviduk.photosort.move.MoveResult
 import uk.daviduk.photosort.scan.Folders
+import uk.daviduk.photosort.ui.count
 
-/** Everything the user can decide. Nothing here moves a file except the three move functions. */
+/** Something to tell the user on whichever screen they are. [undo] is the batch that can be put back. */
+class Notice(val text: String, val undo: Long? = null)
+
+/** Everything the user can decide. Only the functions under "Moves" touch a file. */
 class Actions(private val app: PhotoSortApp) {
     private val db get() = app.db
     private var refresh: Job? = null
@@ -131,12 +135,12 @@ class Actions(private val app: PhotoSortApp) {
         db.inTransaction { people.drop(1).forEach { db.mergePeople(it.id, keep.id) } }
     }
 
-    fun notThisPerson(faceId: Long) = edit {
-        val face = db.face(faceId) ?: return@edit
-        val person = face.personId ?: return@edit
+    fun notThisPerson(faceIds: Collection<Long>) = edit {
         db.inTransaction {
-            db.addFaceRule(face, person, include = false)
-            db.setFacePerson(faceId, null)
+            for (face in faceIds.mapNotNull(db::face)) {
+                db.addFaceRule(face, face.personId ?: continue, include = false)
+                db.setFacePerson(face.id, null)
+            }
         }
     }
 
@@ -161,6 +165,33 @@ class Actions(private val app: PhotoSortApp) {
     }
 
     suspend fun undo(records: List<MoveRecord>): MoveResult = moving { app.mover.undo(records) }
+
+    /** Moves photos to the bin. Carries on if the user leaves the screen, and then offers Undo. */
+    fun delete(photos: List<Photo>) {
+        app.scope.launch {
+            val r = moving { app.mover.toBin(photos.mapNotNull { db.photo(it.id) }) }
+            app.notices.emit(Notice(
+                (if (r.moved > 0) "${count(r.moved, "photo")} moved to the bin." else "Nothing was deleted.") + (r.problems.firstOrNull()?.let { " $it" } ?: ""),
+                r.batch.takeIf { r.moved > 0 },
+            ))
+        }
+    }
+
+    fun undoDelete(batch: Long) {
+        app.scope.launch {
+            val r = moving { app.mover.undo(db.moves(batch)) }
+            app.notices.emit(Notice("Put back ${count(r.moved, "photo")}." + (r.problems.firstOrNull()?.let { " $it" } ?: "")))
+        }
+    }
+
+    fun emptyBin(records: List<MoveRecord>) {
+        app.scope.launch {
+            withContext(app.edits) {}
+            val n = withContext(app.work) { app.mover.emptyBin(records) }
+            app.changed()
+            app.notices.emit(Notice("${count(n, "photo")} deleted for good." + if (n < records.size) " ${records.size - n} could not be deleted." else ""))
+        }
+    }
 
     private suspend fun moving(block: () -> MoveResult): MoveResult {
         // Anything the user just chose is saved first.

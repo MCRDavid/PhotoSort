@@ -3,9 +3,11 @@ package uk.daviduk.photosort.ui
 import android.graphics.Bitmap
 import android.util.LruCache
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +16,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -32,11 +35,13 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -50,6 +55,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role as SemanticsRole
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -88,6 +94,12 @@ fun Page(
     content: @Composable (PaddingValues) -> Unit,
 ) {
     if (onBack != null) BackHandler(onBack = onBack)
+    val app = LocalContext.current.applicationContext as PhotoSortApp
+    LaunchedEffect(snackbar) {
+        app.notices.collect { n ->
+            if (snackbar.showSnackbar(n.text, if (n.undo != null) "Undo" else null, withDismissAction = true) == SnackbarResult.ActionPerformed) n.undo?.let(app.actions::undoDelete)
+        }
+    }
     Scaffold(
         topBar = {
             TopAppBar(
@@ -160,7 +172,8 @@ fun BitmapBox(bitmap: Bitmap?, description: String, modifier: Modifier, scale: C
     }
 }
 
-/** A photo thumbnail. Private photos are always blurred; tap for the viewer. */
+/** A photo thumbnail. Private photos are always blurred. Tap for the viewer, or hold when a tap does something else. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PhotoThumb(photo: Photo, isPrivate: Boolean, modifier: Modifier = Modifier, viewable: Boolean = true, onClick: (() -> Unit)? = null) {
     var open by remember { mutableStateOf(false) }
@@ -168,26 +181,49 @@ fun PhotoThumb(photo: Photo, isPrivate: Boolean, modifier: Modifier = Modifier, 
     BitmapBox(
         bitmap, if (isPrivate) "Private photo, blurred" else photo.name,
         modifier.clip(RoundedCornerShape(10.dp)).then(
-            if (onClick != null || viewable) Modifier.clickable(role = SemanticsRole.Button) { onClick?.invoke() ?: run { open = true } } else Modifier,
+            if (onClick != null || viewable) Modifier.combinedClickable(
+                role = SemanticsRole.Button, onLongClickLabel = "Full screen", onLongClick = { open = true },
+            ) { onClick?.invoke() ?: run { open = true } } else Modifier,
         ),
     )
     if (open) Viewer(photo, isPrivate) { open = false }
 }
 
-/** Full screen photo. A private one stays blurred until the user asks to see it. */
+/** Asks before moving photos to the bin. */
 @Composable
-fun Viewer(photo: Photo, isPrivate: Boolean, onClose: () -> Unit) {
+fun DeleteConfirm(photos: List<Photo>, onDismiss: () -> Unit, onDone: () -> Unit = {}) {
+    val app = LocalContext.current.applicationContext as PhotoSortApp
+    Confirm(
+        "Delete ${count(photos.size, "photo")}?",
+        "${if (photos.size == 1) "It goes" else "They go"} to PhotoSort's bin and can be put back from Moves and undo, until you empty the bin.",
+        "Delete", onDismiss,
+    ) { app.actions.delete(photos); onDone() }
+}
+
+/** Full screen photo. A private one stays blurred until the user asks to see it. [more] adds buttons. */
+@Composable
+fun Viewer(photo: Photo, isPrivate: Boolean, more: @Composable () -> Unit = {}, onClose: () -> Unit) {
+    val app = LocalContext.current.applicationContext as PhotoSortApp
+    val scan by app.scan.collectAsState()
+    var deleting by remember { mutableStateOf(false) }
     var shown by remember { mutableStateOf(!isPrivate) }
     val bitmap by produceState<Bitmap?>(null, photo.path, shown) { value = Thumbs.load(photo, if (shown) 2048 else 320, !shown) }
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.fillMaxSize().background(Color.Black)) {
             BitmapBox(bitmap, photo.name, Modifier.weight(1f).fillMaxWidth(), if (shown) ContentScale.Fit else ContentScale.Crop)
-            Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(if (shown) photo.name else "Private photo", Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (!shown) TextButton({ shown = true }) { Text("Show") }
-                TextButton(onClose) { Text("Close") }
+            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(12.dp)) {
+                Text(if (shown) photo.name else "Private photo", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (scan != null) Quiet("Stop the scan to delete photos.")
+                Row {
+                    if (!shown) TextButton({ shown = true }) { Text("Show") }
+                    more()
+                    TextButton({ deleting = true }, enabled = scan == null) { Text("Delete") }
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClose) { Text("Close") }
+                }
             }
         }
+        if (deleting) DeleteConfirm(listOf(photo), { deleting = false }, onClose)
     }
 }
 

@@ -8,6 +8,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import uk.daviduk.photosort.core.Places
@@ -60,6 +61,7 @@ class PhotoSortApp : Application() {
     /** What the graphics chip test is doing now, or null when it is not running. */
     val chipTest = MutableStateFlow<String?>(null)
     val scanMessage = MutableStateFlow<String?>(null)
+    val notices = MutableSharedFlow<Notice>(extraBufferCapacity = 4)
 
     override fun onCreate() {
         super.onCreate()

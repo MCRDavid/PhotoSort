@@ -1,8 +1,10 @@
 package uk.daviduk.photosort.ui
 
 import android.graphics.Bitmap
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -27,6 +29,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -108,27 +111,47 @@ private fun MergePeopleConfirm(people: List<Person>, onDismiss: () -> Unit, onMe
     )
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun PersonScreen(app: PhotoSortApp, id: Long, back: () -> Unit) {
     var dialog by remember { mutableStateOf<String?>(null) }
-    var wrong by remember { mutableStateOf<Face?>(null) }
+    /** The faces chosen as someone else, or null when not choosing. */
+    var selected by remember { mutableStateOf<Set<Long>?>(null) }
+    // Taken out here at once. The list from the database follows a moment later.
+    var gone by remember { mutableStateOf(setOf<Long>()) }
+    var viewing by remember { mutableStateOf<Pair<Face, Photo>?>(null) }
+    var deleting by remember { mutableStateOf<List<Photo>?>(null) }
+    var asking by remember { mutableStateOf<Set<Long>?>(null) }
+    val scan by app.scan.collectAsState()
     val data by load(app, id) { a ->
         val people = a.db.people()
-        val others = a.sorter.peopleByLikeness(id).mapNotNull { (other, _) ->
+        val photos = a.db.photosWith(id)
+        Triple(people.firstOrNull { it.id == id }, a.db.facesOf(id).mapNotNull { f -> photos[f.photoId]?.let { f to it } }, people.size > 1)
+    }
+    // Comparing everyone takes a while with thousands of faces, so only when asked for.
+    val others by load(app, id, dialog == "merge") { a ->
+        if (dialog != "merge") return@load null
+        val people = a.db.people()
+        a.sorter.peopleByLikeness(id).mapNotNull { (other, _) ->
             val p = people.firstOrNull { it.id == other } ?: return@mapNotNull null
             val face = p.coverFace?.let(a.db::face) ?: return@mapNotNull null
             Triple(p, face, a.db.photo(face.photoId) ?: return@mapNotNull null)
         }
-        Triple(people.firstOrNull { it.id == id }, a.db.facesOf(id).mapNotNull { f -> a.db.photo(f.photoId)?.let { f to it } }, others)
     }
     val person = data?.first
     var mergeWith by remember { mutableStateOf<Person?>(null) }
     // Only photos still waiting to be sorted can go in a group.
     val sortable = data?.second.orEmpty().map { it.second }.distinctBy { it.id }
         .filter { it.review == Review.OPEN && it.queue in setOf(Queue.SUGGESTED, Queue.GROUPED, Queue.UNMATCHED) }
-    Page(person?.name ?: "Unnamed person", back) { pad ->
-        val faces = data?.second ?: return@Page
+    val shown = remember(data, gone) { data?.second?.filter { it.first.id !in gone } }
+    Page(person?.name ?: "Unnamed person", if (selected == null) back else ({ selected = null }), bottom = {
+        selected?.let { some ->
+            SelectBar("Take out ${count(some.size, "face")}", some.isNotEmpty(), { selected = null }, {
+                TextButton({ deleting = shown.orEmpty().filter { it.first.id in some }.map { it.second }.distinctBy { it.id } }, enabled = some.isNotEmpty() && scan == null) { Text("Delete") }
+            }) { asking = some }
+        }
+    }) { pad ->
+        val faces = shown ?: return@Page
         if (person == null) { Empty("This person is no longer here."); return@Page }
         LazyVerticalGrid(
             GridCells.Adaptive(96.dp), Modifier.fillMaxSize().padding(pad).padding(horizontal = 16.dp),
@@ -136,21 +159,40 @@ fun PersonScreen(app: PhotoSortApp, id: Long, back: () -> Unit) {
         ) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Column {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (selected == null) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button({ dialog = "name" }) { Text(if (person.name == null) "Add a name" else "Change name") }
-                        if (data?.third.orEmpty().isNotEmpty()) TextButton({ dialog = "merge" }) { Text("Same person as") }
+                        if (data?.third == true) TextButton({ dialog = "merge" }) { Text("Same person as") }
                         if (sortable.isNotEmpty()) TextButton({ dialog = "group" }) { Text("Group ${count(sortable.size, "photo")} to sort") }
                     }
-                    Quiet("Tap a face that is someone else.")
+                    Quiet(
+                        if (selected == null) "Tap a face to see the whole photo. Hold one, or choose several, to take out faces that are someone else."
+                        else "Tap every face that is not ${person.name ?: "this person"}." + if (scan != null) " Stop the scan to delete photos." else "",
+                    )
+                    if (selected == null && faces.isNotEmpty()) TextButton({ selected = emptySet() }) { Text("Choose several") }
                 }
             }
             items(faces, key = { it.first.id }) { (face, photo) ->
-                FaceThumb(photo, face, "Face in ${photo.name}", Modifier.clickable { wrong = face })
+                val on = selected?.contains(face.id)
+                FaceThumb(
+                    photo, face, "Face in ${photo.name}",
+                    (if (on == true) Modifier.border(4.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(10.dp)) else Modifier)
+                        .combinedClickable(onLongClickLabel = "Choose", onLongClick = { selected = selected.orEmpty() + face.id }) {
+                            when (on) { null -> viewing = face to photo; true -> selected = selected!! - face.id; false -> selected = selected!! + face.id }
+                        },
+                )
             }
         }
     }
-    wrong?.let { f ->
-        Confirm("Not ${person?.name ?: "this person"}?", "This face will be taken out and not added back to them.", "Take out", { wrong = null }) { app.actions.notThisPerson(f.id) }
+    viewing?.let { (face, photo) ->
+        Viewer(photo, photo.isPrivate, more = { TextButton({ viewing = null; asking = setOf(face.id) }) { Text("Not them") } }) { viewing = null }
+    }
+    deleting?.let { list -> DeleteConfirm(list, { deleting = null }) { selected = null } }
+    asking?.let { ids ->
+        Confirm(
+            "Not ${person?.name ?: "this person"}?",
+            (if (ids.size == 1) "This face will be taken out" else "These ${ids.size} faces will be taken out") + " and not added back to them.",
+            "Take out", { asking = null },
+        ) { gone = gone + ids; selected = null; app.actions.notThisPerson(ids) }
     }
     mergeWith?.let { other ->
         MergePeopleConfirm(listOfNotNull(person, other), { mergeWith = null }) { app.actions.mergePeople(listOf(id, other.id)); back() }
@@ -163,9 +205,9 @@ fun PersonScreen(app: PhotoSortApp, id: Long, back: () -> Unit) {
             title = { Text("Same person as") },
             text = {
                 Column {
-                    Quiet("Most alike first.")
+                    Quiet(if (others == null) "Comparing faces" else "Most alike first.")
                     LazyColumn(Modifier.heightIn(max = 380.dp)) {
-                        items(data?.third.orEmpty(), key = { it.first.id }) { (p, face, photo) ->
+                        items(others.orEmpty(), key = { it.first.id }) { (p, face, photo) ->
                             Row(Modifier.fillMaxWidth().clickable { dialog = null; mergeWith = p }.padding(vertical = 6.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                                 FaceThumb(photo, face, p.name ?: "Unnamed person", Modifier.size(64.dp))
                                 Column { Text(p.name ?: "Unnamed"); Quiet(count(p.faces, "photo")) }

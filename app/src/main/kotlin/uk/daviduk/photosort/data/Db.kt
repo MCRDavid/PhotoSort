@@ -348,6 +348,14 @@ class Db(context: Context, name: String? = "photosort.db") : SQLiteOpenHelper(co
         c.getFloat(7), c.longOrNull(8),
     )
     fun faces(): List<Face> = query("SELECT id,photo_id,vector,l,t,r,b,confidence,person_id FROM face", row = ::face)
+    fun forgetFaces(photoId: Long) {
+        run("DELETE FROM face WHERE photo_id=?", photoId)
+        run("UPDATE photo SET faces_done=0 WHERE id=?", photoId)
+    }
+
+    fun photosWith(personId: Long): Map<Long, Photo> =
+        query("SELECT $photoColumns FROM photo WHERE id IN (SELECT photo_id FROM face WHERE person_id=?)", personId, row = ::photo).associateBy { it.id }
+
     /** Which person each face belongs to, by face id. */
     fun facePeople(): Map<Long, Long?> = query("SELECT id,person_id FROM face") { it.getLong(0) to it.longOrNull(1) }.toMap()
     fun facesOf(personId: Long): List<Face> =

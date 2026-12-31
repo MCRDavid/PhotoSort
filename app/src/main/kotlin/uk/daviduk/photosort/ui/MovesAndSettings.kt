@@ -39,6 +39,7 @@ import uk.daviduk.photosort.core.ModelFiles
 import uk.daviduk.photosort.data.MoveRecord
 import uk.daviduk.photosort.data.MoveState
 import uk.daviduk.photosort.engine.ChipTest
+import uk.daviduk.photosort.move.Mover
 
 private val time = DateTimeFormatter.ofPattern("d MMMM yyyy, HH:mm", Locale.UK)
 
@@ -50,32 +51,45 @@ fun MovesScreen(app: PhotoSortApp, back: () -> Unit) {
     val batches by load(app) { a -> a.db.moves().groupBy { it.batch }.values.toList() }
     var opened by remember { mutableStateOf<Long?>(null) }
     var undoing by remember { mutableStateOf<List<MoveRecord>?>(null) }
+    val bin by load(app) { a -> a.mover.inBin() }
+    var emptying by remember { mutableStateOf<List<MoveRecord>?>(null) }
     Page("Moves and undo", back, snackbar) { pad ->
         val list = batches ?: return@Page
         LazyColumn(Modifier.fillMaxSize().padding(pad).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (list.isEmpty()) item { Quiet("No photos have been moved.") }
             if (scan != null) item { Quiet("Stop the scan to undo a move.") }
+            val inBin = bin.orEmpty()
+            if (inBin.isNotEmpty()) item {
+                Panel {
+                    Text("Bin", style = MaterialTheme.typography.titleMedium)
+                    Quiet("${count(inBin.size, "deleted photo")}, using ${"%,.1f".format(inBin.sumOf { it.bytes } / 1e6)} MB. Undo a delete below to put photos back.")
+                    TextButton({ emptying = inBin }, enabled = scan == null) { Text("Empty bin") }
+                }
+            }
             items(list, key = { it.first().batch }) { batch ->
-                val done = batch.filter { it.state == MoveState.DONE }
+                val emptied = batch.count { it.note == Mover.EMPTIED }
+                val done = batch.filter { it.state == MoveState.DONE && it.note != Mover.EMPTIED }
+                val deleted = Mover.isBin(File(batch.first().to).parentFile)
                 val first = batch.first()
                 Panel {
                     Text(time.format(Instant.ofEpochMilli(first.at).atZone(ZoneId.systemDefault())), style = MaterialTheme.typography.titleMedium)
                     val places = batch.map { File(it.to).parentFile?.name }.distinct()
-                    Quiet("${count(batch.size, "photo")} to ${places.take(3).joinToString(", ")}${if (places.size > 3) " and others" else ""}")
+                    if (emptied > 0) Quiet("${count(emptied, "photo")} deleted for good")
+                    if (deleted) Quiet("Deleted ${count(batch.size, "photo")}") else Quiet("${count(batch.size, "photo")} to ${places.take(3).joinToString(", ")}${if (places.size > 3) " and others" else ""}")
                     val undone = batch.count { it.state == MoveState.UNDONE }; val failed = batch.count { it.state == MoveState.FAILED }
                     if (undone > 0) Quiet("${count(undone, "photo")} put back")
                     if (failed > 0) Quiet("${count(failed, "photo")} could not be moved")
                     Row {
-                        if (done.isNotEmpty()) TextButton({ undoing = done }, enabled = scan == null) { Text("Undo ${if (done.size == 1) "move" else "all ${done.size}"}") }
+                        if (done.isNotEmpty()) TextButton({ undoing = done }, enabled = scan == null) { Text(if (deleted) "Undo delete" else "Undo ${if (done.size == 1) "move" else "all ${done.size}"}") }
                         TextButton({ opened = if (opened == first.batch) null else first.batch }) { Text(if (opened == first.batch) "Hide list" else "Show list") }
                     }
                     if (opened == first.batch) for (m in batch.take(200)) Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(File(m.to).name)
-                            Quiet("From ${shortPath(File(m.from).parent.orEmpty())} to ${shortPath(File(m.to).parent.orEmpty())}")
+                            Quiet("From ${shortPath(File(m.from).parent.orEmpty())}" + if (deleted) "" else " to ${shortPath(File(m.to).parent.orEmpty())}")
                             m.note?.let { Quiet(it) }
                         }
-                        when (m.state) {
+                        if (m.note != Mover.EMPTIED) when (m.state) {
                             MoveState.DONE -> TextButton({ undoing = listOf(m) }, enabled = scan == null) { Text("Undo") }
                             MoveState.UNDONE -> Quiet("Put back")
                             else -> Quiet("Not moved")
@@ -84,6 +98,9 @@ fun MovesScreen(app: PhotoSortApp, back: () -> Unit) {
                 }
             }
         }
+    }
+    emptying?.let { records ->
+        Confirm("Delete ${count(records.size, "photo")} for good?", "This frees the space they use. There is no undo and no way to get them back.", "Delete for good", { emptying = null }) { app.actions.emptyBin(records) }
     }
     undoing?.let { records ->
         Confirm("Put back ${count(records.size, "photo")}?", "Each photo returns to the folder it came from.", "Put back", { undoing = null }) {

@@ -73,4 +73,6 @@ are pinned together. The latest decision about a face replaces earlier ones.
 
 A move is a rename on the same storage, so the bytes, dates and EXIF do not change. Each
 move is written to the log before it happens and confirmed after. Existing files are never
-overwritten; a number is added to the name instead. Nothing in PhotoSort deletes photos.
+overwritten; a number is added to the name instead. A photo the user
+deletes is moved to a hidden folder, `.PhotoSort bin`, in the same way and can be put back. Files
+are removed only by Empty bin, after a second question, and only files the user put there.

@@ -27,6 +27,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -101,9 +102,10 @@ fun nameNeeded(name: String) = if (name.isBlank()) "Enter a name" else null
 
 /** The bar under a list while choosing several things. */
 @Composable
-fun SelectBar(action: String, enabled: Boolean, onCancel: () -> Unit, onAction: () -> Unit) = Surface(tonalElevation = 3.dp) {
+fun SelectBar(action: String, enabled: Boolean, onCancel: () -> Unit, more: @Composable () -> Unit = {}, onAction: () -> Unit) = Surface(tonalElevation = 3.dp) {
     Row(Modifier.fillMaxWidth().padding(16.dp).navigationBarsPadding(), Arrangement.spacedBy(8.dp)) {
         TextButton(onCancel) { Text("Cancel") }
+        more()
         Button(onAction, Modifier.weight(1f), enabled = enabled) { Text(action) }
     }
 }
@@ -137,7 +139,7 @@ fun PickScreen(app: PhotoSortApp, groupId: Long, back: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                Quiet(if (groupId == 0L) "Tap the photos you want together, newest first." else "Tap the photos to add. The most alike are first.")
+                Quiet(if (groupId == 0L) "Tap the photos you want together, newest first. Hold one to see it full screen." else "Tap the photos to add. The most alike are first. Hold one to see it full screen.")
             }
             items(photos, key = { it.id }) { p ->
                 val on = p.id in selected
@@ -168,6 +170,8 @@ fun GroupScreen(app: PhotoSortApp, id: Long, open: (String) -> Unit, back: () ->
     val scope = rememberCoroutineScope()
     var selected by remember { mutableStateOf(setOf<Long>()) }
     var viewing by remember { mutableStateOf<Photo?>(null) }
+    var deleting by remember { mutableStateOf<List<Photo>?>(null) }
+    val scan by app.scan.collectAsState()
     var dialog by remember { mutableStateOf<String?>(null) }
     val data by load(app, id) { a ->
         val group = a.db.groups().firstOrNull { it.id == id }
@@ -189,7 +193,7 @@ fun GroupScreen(app: PhotoSortApp, id: Long, open: (String) -> Unit, back: () ->
         ) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Column {
-                    Quiet(if (selected.isEmpty()) "${count(photos.size, "photo")}. Tap photos to select them." else "${selected.size} selected")
+                    Quiet(if (selected.isEmpty()) "${count(photos.size, "photo")}. Tap photos to select them, or hold one to see it full screen." else "${selected.size} selected")
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (selected.isEmpty()) {
                             if (group != null) {
@@ -212,6 +216,7 @@ fun GroupScreen(app: PhotoSortApp, id: Long, open: (String) -> Unit, back: () ->
                             if (group != null) TextButton({ work { app.actions.takeOutOfGroup(chosen) } }) { Text("Take out") }
                             TextButton({ work { app.actions.skip(chosen) } }) { Text("Skip") }
                             if (selected.size == 1) TextButton({ viewing = chosen.firstOrNull() }) { Text("View") }
+                            TextButton({ deleting = chosen }, enabled = scan == null) { Text(if (scan == null) "Delete" else "Delete (stop the scan first)") }
                             TextButton({ selected = emptySet() }) { Text("Clear") }
                         }
                         if (selected.size < photos.size) TextButton({ selected = photos.map { it.id }.toSet() }) { Text("Select all") }
@@ -228,6 +233,7 @@ fun GroupScreen(app: PhotoSortApp, id: Long, open: (String) -> Unit, back: () ->
         }
     }
     viewing?.let { Viewer(it, it.isPrivate) { viewing = null } }
+    deleting?.let { list -> DeleteConfirm(list, { deleting = null }) { selected = emptySet() } }
     val close = { dialog = null }
     when (dialog) {
         "folder" -> FolderPicker(app, "Choose a folder", isPrivate, chosen.ifEmpty { photos }, suggestedName = group?.name.orEmpty().takeUnless { it.startsWith("New group") || it.startsWith("Private group") }.orEmpty(), onDismiss = close) { f ->
