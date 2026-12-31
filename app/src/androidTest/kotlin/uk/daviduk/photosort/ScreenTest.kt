@@ -6,6 +6,7 @@ import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
@@ -28,10 +29,19 @@ class ScreenTest {
     private fun start(activity: Class<*>) =
         app.startActivity(Intent(app, activity).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
 
+    /** The item with [text] once it has kept still, or null. Lists move and redraw while they load, and a tap then goes astray. */
+    private fun settled(text: String): UiObject2? = try {
+        val before = device.findObject(By.textContains(text))?.visibleBounds
+        if (before == null) null else {
+            SystemClock.sleep(250)
+            device.findObject(By.textContains(text))?.takeIf { it.visibleBounds == before }
+        }
+    } catch (_: StaleObjectException) { null }
+
     private fun find(text: String, wait: Long = 15_000): UiObject2 {
         val end = SystemClock.uptimeMillis() + wait
         while (SystemClock.uptimeMillis() < end) {
-            device.findObject(By.textContains(text))?.let { return it }
+            settled(text)?.let { return it }
             // Another app on the emulator froze and its box is in the way.
             if (device.hasObject(By.textContains("isn't responding"))) {
                 val ours = device.hasObject(By.textContains("PhotoSort"))
@@ -44,12 +54,26 @@ class ScreenTest {
         throw AssertionError("\"$text\" is not on screen. On screen: $seen")
     }
 
-    /** Scrolls down until [text] shows. */
+    /** Drags the list by a third of the screen and lets it come to rest. A tap on a moving list only stops it. */
+    private fun drag(down: Boolean) {
+        val low = device.displayHeight * 7 / 10; val high = device.displayHeight * 4 / 10
+        device.swipe(device.displayWidth / 2, if (down) low else high, device.displayWidth / 2, if (down) high else low, 20)
+        device.waitForIdle()
+        SystemClock.sleep(800)
+    }
+
+    /** Scrolls until [text] shows, first down and then up, because screens stay where they were scrolled to. */
     private fun reach(text: String): UiObject2 {
-        repeat(8) {
-            device.findObject(By.textContains(text))?.let { if (it.visibleBounds.height() > 20 && it.visibleBounds.bottom < device.displayHeight * 0.93) return it }
-            device.swipe(device.displayWidth / 2, device.displayHeight * 7 / 10, device.displayWidth / 2, device.displayHeight * 4 / 10, 20)
-            device.waitForIdle()
+        // The screen may still be opening.
+        device.wait(Until.hasObject(By.textContains(text)), 2000)
+        for (down in List(8) { true } + List(10) { false }) {
+            try {
+                (settled(text) ?: settled(text))?.let {
+                    val b = it.visibleBounds
+                    if (b.height() > 20 && b.bottom < device.displayHeight * 0.93 && b.top > device.displayHeight * 0.13) return it
+                }
+            } catch (_: StaleObjectException) { continue }
+            drag(down)
         }
         return find(text, 2000)
     }
