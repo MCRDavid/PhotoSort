@@ -78,6 +78,16 @@ class ScreenTest {
         return find(text, 2000)
     }
 
+    /** After a copy, Android shows its own pop-up in the corner for a few seconds, and a tap can land on that instead. */
+    private fun letClipboardPopUpGo() {
+        SystemClock.sleep(1500)
+        val end = SystemClock.uptimeMillis() + 30_000
+        while ("ClipboardOverlay" in device.executeShellCommand("dumpsys window windows")) {
+            assertTrue("Android's clipboard pop-up did not go away", SystemClock.uptimeMillis() < end)
+            SystemClock.sleep(500)
+        }
+    }
+
     private fun picture(name: String) { SystemClock.sleep(700); device.takeScreenshot(File(pictures, "$name.png")) }
 
     @Test fun step1_updaterDownloadsModelsAndPhotoSortTakesThem() {
@@ -164,6 +174,7 @@ class ScreenTest {
         reach("Settings").click()
         find("Explicit check limit"); picture("settings")
         reach("Graphics chip"); reach("Copy").click(); picture("timings")
+        letClipboardPopUpGo()
         reach("Start test").click()
         // The result is long, so its Copy button can start below the screen.
         find("Finished", 240_000); reach("Copy test result").click(); picture("chip-test")
