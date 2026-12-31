@@ -16,6 +16,7 @@ import rikka.shizuku.Shizuku
 import uk.daviduk.photosort.core.InstalledBuild
 import uk.daviduk.photosort.core.ModelFile
 import uk.daviduk.photosort.core.ModelFiles
+import uk.daviduk.photosort.core.Release
 import uk.daviduk.photosort.core.ReleaseAsset
 import uk.daviduk.photosort.core.UpdateDecision
 import uk.daviduk.photosort.core.UpdateTarget
@@ -25,14 +26,21 @@ enum class CheckMode(val title: String) { NEVER("Never"), WIFI("On Wi-Fi only"),
 
 class AppUpdate(val target: UpdateTarget, val tag: String, val asset: ReleaseAsset)
 
+/** A build of PhotoSort on GitHub, and what it is for. */
+class Choice(val release: Release, val title: String)
+
 data class UpdaterState(
     val busy: String? = null,
     /** 0 to 1, or null when unknown. */
     val progress: Float? = null,
     val message: String? = null,
     val updates: List<AppUpdate> = emptyList(),
+    /** Every build of PhotoSort that can be switched to. */
+    val choices: List<Choice> = emptyList(),
     /** Checked and in Downloads, waiting for the user to open it. */
     val saved: UpdateTarget? = null,
+    /** Which build that is, such as "pr-8". */
+    val savedTag: String? = null,
     val checked: Boolean = false,
     /** Goes up when files change, so the screen looks again. */
     val version: Int = 0,
@@ -124,7 +132,10 @@ object Updates {
                         ?: build(context.packageName)?.copy(versionName = "0", commit = "") ?: return@mapNotNull null
                     UpdateDecision.decide(releases, t, build)?.let { AppUpdate(t, it.tag, it.apk(t)!!) }
                 }
-                state.value = state.value.copy(updates = found, checked = true)
+                // Only names for the list, so carry on without them if GitHub will not say.
+                val titles = try { Net.titles() } catch (_: Exception) { emptyMap() }
+                val choices = UpdateDecision.choices(releases, UpdateTarget.PHOTOSORT).map { Choice(it, titles[it.tag].orEmpty()) }
+                state.value = state.value.copy(updates = found, choices = choices, checked = true)
                 end(when {
                     found.isNotEmpty() -> null
                     installed(UpdateTarget.PHOTOSORT) == null -> "GitHub has no PhotoSort build for this Updater yet."
@@ -145,7 +156,7 @@ object Updates {
                 Net.download(update.asset.url, file, update.asset.bytes, update.asset.sha256) {
                     set("Downloading ${update.target.title}", it.toFloat() / update.asset.bytes)
                 }
-                installFile(file, update.target)
+                installFile(file, update.target, update.tag)
             } catch (e: Throwable) {
                 end("${update.target.title} was not installed: ${e.message ?: e.javaClass.simpleName}")
             } finally {
@@ -155,7 +166,7 @@ object Updates {
     }
 
     /** Checks the file, then installs it with Shizuku, or saves it for the user to open. */
-    fun installFile(file: File, target: UpdateTarget) {
+    fun installFile(file: File, target: UpdateTarget, tag: String? = null) {
         problemWith(file, target)?.let { return end(it) }
         set("Installing ${target.title}", null)
         // A fresh PhotoSort has no models yet.
@@ -163,7 +174,7 @@ object Updates {
         if (shizukuReady()) return ShizukuInstaller.install(target.packageName, file, InstallResultReceiver.sender(context, target))
         DownloadsCopy.save(context, target, file)
         savedAt = System.currentTimeMillis()
-        state.value = state.value.copy(saved = target)
+        state.value = state.value.copy(saved = target, savedTag = tag)
         end("${target.title} is downloaded and checked. Open ${DownloadsCopy.nameFor(target)} in your Downloads to install it.")
     }
 
@@ -173,12 +184,12 @@ object Updates {
     fun noticeInstall() {
         val target = state.value.saved ?: return
         if ((installed(target)?.lastUpdateTime ?: 0) < savedAt) return
-        state.value = state.value.copy(saved = null)
+        state.value = state.value.copy(saved = null, savedTag = null)
         installEnded(target, null)
     }
 
     fun installEnded(target: UpdateTarget?, problem: String?) {
-        if (problem == null) state.value = state.value.copy(updates = state.value.updates.filter { it.target != target })
+        if (problem == null) state.value = state.value.copy(updates = state.value.updates.filter { it.target != target }, version = state.value.version + 1)
         end(if (problem == null) "${target?.title ?: "The app"} is installed." else "${target?.title ?: "The app"} was not installed: $problem")
     }
 
@@ -214,7 +225,7 @@ object Updates {
         context.packageManager.getPackageInfo(target.packageName, PackageManager.PackageInfoFlags.of(PackageManager.GET_META_DATA.toLong()))
     } catch (e: PackageManager.NameNotFoundException) { null }
 
-    private fun build(packageName: String): InstalledBuild? {
+    fun build(packageName: String): InstalledBuild? {
         val target = UpdateTarget.entries.firstOrNull { it.packageName == packageName } ?: return null
         val info = installed(target) ?: return null
         val meta = info.applicationInfo?.metaData
