@@ -161,6 +161,20 @@ fun SettingsScreen(app: PhotoSortApp, back: () -> Unit) {
             }
             item {
                 Panel {
+                    Text("Last problem", style = MaterialTheme.typography.titleMedium)
+                    val problem by load(app) { a -> a.problems.read() ?: "" }
+                    val text = problem
+                    if (text.isNullOrEmpty()) Quiet("None noted.") else {
+                        Quiet("$text\n\nThis holds no photos, names or folders.")
+                        val context = LocalContext.current
+                        TextButton({
+                            context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("PhotoSort problem", text))
+                        }) { Text("Copy problem") }
+                    }
+                }
+            }
+            item {
+                Panel {
                     Text("About", style = MaterialTheme.typography.titleMedium)
                     Quiet("PhotoSort ${BuildConfig.VERSION_NAME} (${app.build}), GPL-3.0. Everything runs on this phone, and the app has no internet permission.")
                     ModelFiles.ALL.forEach { Quiet("${it.title}: ${it.licence}") }

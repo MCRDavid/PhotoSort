@@ -5,7 +5,8 @@
  * From ReFra (https://github.com/IacobIonut01/ReFra), commit
  * 2da96cd815158984fc9eed3b2bf794d56d88457a, FaceClusterer.kt.
  * Licence: licences/ReFra-Apache-2.0.txt.
- * Changed for PhotoSort: package name, and no longer a suspend function.
+ * Changed for PhotoSort: package name, no longer a suspend function, and no list of every
+ * linked pair, which ran out of memory on large collections.
  */
 
 package uk.daviduk.photosort.core
@@ -241,11 +242,10 @@ object FaceClusterer {
             return exI.any { it in claimedJ } || exJ.any { it in claimedI }
         }
 
-        // Collect candidate edges (sim ≥ LINK) plus each face's top-MUTUAL_K
-        // neighbors. Marginal edges must be mutual — confident edges link directly.
-        class Edge(val i: Int, val j: Int, val sim: Float)
+        // Confident pairs (sim ≥ STRONG) link directly. Marginal ones (sim ≥ LINK) must be
+        // mutual, so only each face's top-MUTUAL_K neighbors are kept. Which pairs link does not
+        // depend on the order, and keeping every pair ran out of memory on large collections.
         class Neighbor(val j: Int, val sim: Float)
-        val edges = ArrayList<Edge>()
         val topK = Array(n) { ArrayList<Neighbor>(MUTUAL_K + 1) }
 
         fun recordNeighbor(i: Int, j: Int, sim: Float) {
@@ -268,20 +268,15 @@ object FaceClusterer {
                 if (blocked(i, j)) continue
                 val sim = cosine(embI, usable[j].embedding)
                 if (sim >= LINK_THRESHOLD) {
-                    edges += Edge(i, j, sim)
+                    if (sim >= STRONG_LINK_THRESHOLD) dsu.union(i, j)
                     recordNeighbor(i, j, sim)
                     recordNeighbor(j, i, sim)
                 }
             }
             if (i and 0x1FF == 0) onProgress(i, n)
         }
-        edges.sortByDescending { it.sim }
-        edges.forEach { edge ->
-            if (dsu.find(edge.i) == dsu.find(edge.j)) return@forEach
-            val strong = edge.sim >= STRONG_LINK_THRESHOLD
-            val mutual = topK[edge.i].any { it.j == edge.j } &&
-                topK[edge.j].any { it.j == edge.i }
-            if (strong || mutual) dsu.union(edge.i, edge.j)
+        for (i in 0 until n) for (near in topK[i]) {
+            if (near.j > i && near.sim < STRONG_LINK_THRESHOLD && topK[near.j].any { it.j == i }) dsu.union(i, near.j)
         }
 
         // ── Components ──────────────────────────────────────────────────────

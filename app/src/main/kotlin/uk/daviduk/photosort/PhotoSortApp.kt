@@ -3,6 +3,7 @@ package uk.daviduk.photosort
 import android.app.Application
 import android.content.pm.PackageManager
 import android.media.MediaScannerConnection
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -43,7 +44,13 @@ class PhotoSortApp : Application() {
     /** One job at a time, so a move and a scan can never overlap. */
     @OptIn(ExperimentalCoroutinesApi::class)
     val work = Dispatchers.IO.limitedParallelism(1)
-    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    /** The user's own changes, one after another. They never wait for a scan. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val edits = Dispatchers.IO.limitedParallelism(1)
+    val problems by lazy { Problems(this, build) }
+    /** An error in background work is noted for Settings and does not close the app. */
+    private val onError = CoroutineExceptionHandler { _, e -> problems.note("had a problem in the background", e) }
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + onError)
 
     /** Goes up whenever stored data changes, so screens reload. */
     val changes = MutableStateFlow(0)
@@ -56,6 +63,7 @@ class PhotoSortApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        problems.watch()
         scope.launch(work) { mover.recover() }
     }
 

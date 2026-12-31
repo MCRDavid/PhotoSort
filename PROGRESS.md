@@ -27,6 +27,15 @@ explicit check catches explicit photos (only harmless samples are used here).
   processor too, and a software graphics chip accepts all of it. Not yet timed on the phone.
 - Every stage of a scan now shows how far it has got and the time left, on screen and in the
   notification, worked out from the last minute's speed. Settings lists how long each stage took.
+- Large collections, after a night's scan of about 14,000 photos ended in a crash:
+  - Grouping faces kept every matching pair in memory: 485 MB for one person in 4,000 photos and
+    another in 4,000. Now 80 MB, four times as quick, and the same groups in 60 random trials.
+    Very likely the crash, but not proven, because the phone's own record was not seen.
+  - Suggestions held the database until they were done, so a second change froze the screen. They
+    are now worked out first and saved in one short step, start again when something changes, and
+    never overwrite what the user did meanwhile. The user's changes run off the screen's thread.
+  - Settings > Last problem says why PhotoSort last stopped, without messages that could name a photo.
+  - The scan rests about half the time while Android says the phone is warm.
 - The scan says why a part is slower (proving the graphics chip, checking earlier photos again).
   "Show details" opens a live view: the photo just checked, its score, faces and time, and how warm
   the phone is. Hidden to start with, and previews are made only while it is open. Private photos

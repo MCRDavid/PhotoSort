@@ -75,10 +75,9 @@ class Sorter(private val db: Db, private val settings: Settings, places: () -> P
     }
 
     private fun looksPrivate(matcher: FolderMatcher, facts: PhotoFacts, strong: Float): Boolean {
-        val privateIds = db.folders().filter { it.role == Role.PRIVATE }.map { it.id }.toSet()
-        if (privateIds.isEmpty()) return false
+        if (!matcher.hasPrivate) return false
         val best = matcher.match(facts, context = false).firstOrNull() ?: return false
-        return best.folderId in privateIds && best.confidence >= strong
+        return matcher.isPrivate(best.folderId) && best.confidence >= strong
     }
 
     /** Works out every suggestion and group again. Keeps approvals and the user's own edits. */
@@ -94,65 +93,97 @@ class Sorter(private val db: Db, private val settings: Settings, places: () -> P
         val limit = settings.explicitLimit
         val strong = settings.strongMatch
         val folders = db.folders().associateBy { it.id }
-        db.inTransaction {
-            db.clearAutomaticGroups()
-            val keepGroups = db.groups().associateBy { it.id }
-            val ungroupable = db.ungroupable()
-            val loose = ArrayList<Photo>(); val privateLoose = ArrayList<Photo>()
-            var done = 0
-            for (f in folders.values) {
-                for (p in db.photosIn(f.id)) {
-                    step("Working out suggestions", (done++).toFloat(), known.vectors.size)
-                    val v = known.vectors[p.id]
-                    if (f.role != Role.SORT || v == null) {
-                        if (p.queue != Queue.NONE && f.role != Role.SORT) db.saveSuggestion(p.id, Queue.NONE, null, 0f, "")
-                        continue
-                    }
-                    if (p.review == Review.APPROVED) continue
-                    val plain = facts(p, v, emptySet())
-                    val isPrivate = p.privacy ?: ((p.explicit ?: 1f) >= limit || looksPrivate(known.matcher, plain, strong))
-                    val matches = if (isPrivate) {
-                        // Similarity only, and private folders only: no faces, names or places.
-                        known.matcher.match(plain, context = false) { it.isPrivate }
-                    } else {
-                        known.matcher.match(facts(p, v, people[p.id].orEmpty()), context = true) { !it.isPrivate }
-                    }
-                    val best = matches.firstOrNull()?.takeIf { it.confidence >= strong }
-                    val group = p.groupId?.let(keepGroups::get)?.takeIf { it.isPrivate == isPrivate }
-                    if (p.groupId != null && group == null) db.setGroup(listOf(p.id), null)
-                    val reason = best?.let { reason(it, p, isPrivate, folders.getValue(it.folderId).path.substringAfterLast('/'), names) } ?: ""
-                    when {
-                        isPrivate -> {
-                            db.saveSuggestion(p.id, Queue.PRIVATE, best?.folderId, best?.confidence ?: 0f, reason)
-                            if (best == null && group == null && p.id !in ungroupable && p.review == Review.OPEN && p.chosen == null) privateLoose += p
-                        }
-                        group != null -> db.saveSuggestion(p.id, Queue.GROUPED, best?.folderId, best?.confidence ?: 0f, reason)
-                        best != null || p.chosen != null -> db.saveSuggestion(p.id, Queue.SUGGESTED, best?.folderId, best?.confidence ?: 0f, reason)
-                        else -> {
-                            db.saveSuggestion(p.id, Queue.UNMATCHED, null, 0f, "")
-                            if (p.id !in ungroupable && p.review == Review.OPEN) loose += p
-                        }
-                    }
+        // Worked out first and saved at the end in one short step, because nothing else can be saved
+        // meanwhile. With thousands of photos this takes minutes.
+        val keepGroups = db.groups().filter { it.edited }.associateBy { it.id }
+        val ungroupable = db.ungroupable()
+        val plans = ArrayList<Plan>()
+        val loose = ArrayList<Plan>(); val privateLoose = ArrayList<Plan>()
+        var done = 0
+        for (f in folders.values) {
+            for (p in db.photosIn(f.id)) {
+                step("Working out suggestions", (done++).toFloat(), known.vectors.size)
+                val v = known.vectors[p.id]
+                if (f.role != Role.SORT || v == null) {
+                    if (p.queue != Queue.NONE && f.role != Role.SORT) plans += Plan(p, Queue.NONE)
+                    continue
                 }
+                if (p.review == Review.APPROVED) continue
+                val plain = facts(p, v, emptySet())
+                val isPrivate = p.privacy ?: ((p.explicit ?: 1f) >= limit || looksPrivate(known.matcher, plain, strong))
+                val matches = if (isPrivate) {
+                    // Similarity only, and private folders only: no faces, names or places.
+                    known.matcher.match(plain, context = false) { it.isPrivate }
+                } else {
+                    known.matcher.match(facts(p, v, people[p.id].orEmpty()), context = true) { !it.isPrivate }
+                }
+                val best = matches.firstOrNull()?.takeIf { it.confidence >= strong }
+                val group = p.groupId?.let(keepGroups::get)?.takeIf { it.isPrivate == isPrivate }
+                val plan = Plan(p, Queue.UNMATCHED, group?.id)
+                if (best != null) {
+                    plan.suggested = best.folderId; plan.confidence = best.confidence
+                    plan.reason = reason(best, p, isPrivate, folders.getValue(best.folderId).path.substringAfterLast('/'), names)
+                }
+                val free = p.id !in ungroupable && p.review == Review.OPEN
+                plan.queue = when {
+                    isPrivate -> Queue.PRIVATE
+                    group != null -> Queue.GROUPED
+                    best != null || p.chosen != null -> Queue.SUGGESTED
+                    else -> Queue.UNMATCHED
+                }
+                if (plan.queue == Queue.UNMATCHED && free) loose += plan
+                if (isPrivate && best == null && group == null && free && p.chosen == null) privateLoose += plan
+                plans += plan
             }
-            group(loose, known.vectors, isPrivate = false, people, names) { step("Making groups", it * loose.size, loose.size) }
-            group(privateLoose, known.vectors, isPrivate = true, emptyMap(), emptyMap()) { step("Making private groups", it * privateLoose.size, privateLoose.size) }
+        }
+        val used = keepGroups.values.map { it.name }.toHashSet()
+        val groups = group(loose, known.vectors, isPrivate = false, people, names, used) { step("Making groups", it * loose.size, loose.size) } +
+            group(privateLoose, known.vectors, isPrivate = true, emptyMap(), emptyMap(), used) { step("Making private groups", it * privateLoose.size, privateLoose.size) }
+
+        db.inTransaction {
+            // A photo the user changed in the meantime keeps their change. That change also asks
+            // for another go, which starts from what is saved now.
+            val now = HashMap<Long, Photo>()
+            folders.keys.forEach { id -> db.photosIn(id).associateByTo(now) { it.id } }
+            val open = plans.filter { now[it.photo.id] == it.photo }
+            val kept = db.groups().filter { it.edited }.map { it.id }.toSet()
+            db.clearAutomaticGroups()
+            for (plan in open) {
+                val p = plan.photo
+                if (p.queue != plan.queue || p.suggested != plan.suggested || p.confidence != plan.confidence || p.reason != plan.reason) {
+                    db.saveSuggestion(p.id, plan.queue, plan.suggested, plan.confidence, plan.reason)
+                }
+                if (p.groupId != null && p.groupId in kept && plan.groupId == null && plan.queue != Queue.NONE) db.setGroup(listOf(p.id), null)
+            }
+            val ids = open.mapTo(HashSet()) { it.photo.id }
+            for ((name, isPrivate, members) in groups) {
+                val still = members.map { it.photo.id }.filter { it in ids }
+                if (still.isNotEmpty()) db.addGroup(name, isPrivate, edited = false, still)
+            }
         }
         db.dropPrivateFaces(limit)
         db.removeEmptyPeople()
     }
 
-    private fun group(photos: List<Photo>, vectors: Map<Long, FloatArray>, isPrivate: Boolean, people: Map<Long, Set<Long>>, names: Map<Long, String>, onProgress: (Float) -> Unit) {
-        val ordered = photos.sortedWith(compareBy({ it.takenAt ?: Long.MAX_VALUE }, { it.path }))
-        val clusters = PhotoClusterer.cluster(ordered.map { vectors.getValue(it.id) }, settings.groupSimilarity, onProgress)
-        var number = 1
-        val used = db.groups().map { it.name }.toHashSet()
-        for (c in clusters.filter { it.size >= MIN_GROUP }) {
+    /** What to save for one photo, and how it was when this was worked out. */
+    private class Plan(val photo: Photo, var queue: Queue, val groupId: Long? = null) {
+        var suggested: Long? = null
+        var confidence = 0f
+        var reason = ""
+    }
+
+    private fun group(
+        plans: List<Plan>, vectors: Map<Long, FloatArray>, isPrivate: Boolean, people: Map<Long, Set<Long>>,
+        names: Map<Long, String>, used: MutableSet<String>, onProgress: (Float) -> Unit,
+    ): List<Triple<String, Boolean, List<Plan>>> {
+        val ordered = plans.sortedWith(compareBy({ it.photo.takenAt ?: Long.MAX_VALUE }, { it.photo.path }))
+        val clusters = PhotoClusterer.cluster(ordered.map { vectors.getValue(it.photo.id) }, settings.groupSimilarity, onProgress)
+        return clusters.filter { it.size >= MIN_GROUP }.mapIndexed { n, c ->
             val members = c.map { ordered[it] }
-            val name = if (isPrivate) "Private group $number" else hints(members, members.map { vectors.getValue(it.id) }, people, names).full ?: "New group $number"
-            number++
-            db.addGroup(unusedName(name, used), isPrivate, edited = false, members.map { it.id })
-            if (!isPrivate) members.forEach { db.saveSuggestion(it.id, Queue.GROUPED, null, 0f, "") }
+            val photos = members.map { it.photo }
+            val name = if (isPrivate) "Private group ${n + 1}" else hints(photos, photos.map { vectors.getValue(it.id) }, people, names).full ?: "New group ${n + 1}"
+            if (!isPrivate) members.forEach { it.queue = Queue.GROUPED }
+            Triple(unusedName(name, used), isPrivate, members)
         }
     }
 
@@ -245,12 +276,18 @@ class Sorter(private val db: Db, private val settings: Settings, places: () -> P
             faces, people.map { FaceClusterer.PersonSeed(it.id.toString(), it.name != null, it.faces) }, rules, emptyList(),
             onProgress = { n, all -> step("Grouping faces", n.toFloat(), all) },
         )
+        val before = faces.associate { it.id to it.personId?.toLong() }
         db.inTransaction {
-            faces.forEach { db.setFacePerson(it.id, null) }
-            result.resolved.forEach { (person, c) -> c.faceIds.forEach { db.setFacePerson(it, person.toLong()) } }
+            // A face the user changed in the meantime is left as they put it.
+            val now = db.facePeople()
+            val after = HashMap<Long, Long?>()
+            result.resolved.forEach { (person, c) -> c.faceIds.forEach { after[it] = person.toLong() } }
             result.fresh.filter { it.faceIds.size >= 2 }.forEach { c ->
                 val person = db.addPerson()
-                c.faceIds.forEach { db.setFacePerson(it, person) }
+                c.faceIds.forEach { after[it] = person }
+            }
+            for ((id, old) in before) {
+                if (id in now && now[id]?.takeIf { it in ids } == old && after[id] != now[id]) db.setFacePerson(id, after[id])
             }
             db.removeEmptyPeople()
         }
