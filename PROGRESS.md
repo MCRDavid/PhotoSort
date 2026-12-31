@@ -31,6 +31,11 @@ explicit check catches explicit photos (only harmless samples are used here).
   Second try: each step has its own scale. The simulation now rounds tiny numbers to zero too, and
   repeats both phone results (the original mostly right, the first try never). With the second try
   53 of 53 pictures match. Not yet tried on the phone.
+- Phone, second try: quick mode agrees on 30 of 30 photos and all test pictures, at 146 ms against
+  635 on the processor (precise 286). But a night's scan of 14,607 photos ended on "shared", the
+  slowest way, because one wrong answer rules a way out for good. 1867 ms each on average, 519 with
+  the app open and 1925 in the background, where one processor check took 13 s. Settings now says
+  why each quicker way was given up, also for scans already done. The rule waits for those reasons.
 - PR 5 phone timing (112 photos): 869 ms each, but 30 of them were also run on the processor to
   prove the chip, which adds about 170 ms to the average.
 - Fourth phone timing (113 photos): 714 ms each, both big models on the graphics chip. The chip

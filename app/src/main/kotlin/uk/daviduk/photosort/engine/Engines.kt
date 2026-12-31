@@ -404,6 +404,15 @@ class Engines(store: ModelStore, db: Db) : AutoCloseable {
         /** "needed" when explicit scores must be worked out again. See Scanner. */
         const val RECHECK = "recheck"
         internal val WAYS get() = FastModel.WAYS
+
+        /** For Settings: whether each model runs on the graphics chip, how, and why any quicker way was given up. */
+        fun graphicsNote(db: Db) = listOf("explicit" to "Explicit check", "similarity" to "Similarity").joinToString("\n") { (name, title) ->
+            val key = "gpu6_$name"
+            if (db.setting(key) == "no") "$title: not used (${db.setting("${key}_why")})"
+            else "$title: used (${db.setting("${key}_way")})" + WAYS.mapNotNull { w ->
+                db.setting("${key}_out_${w.title}")?.takeIf { it.isNotEmpty() }?.let { "\n  ${w.title} given up: $it" }
+            }.joinToString("")
+        }
         internal fun testPictures() = FastModel.PICTURES.map(FastModel::testPicture)
         internal fun likeness(a: FloatArray, b: FloatArray) = Vectors.dot(Vectors.normalise(a.copyOf()), Vectors.normalise(b.copyOf()))
     }
