@@ -33,7 +33,10 @@ Then in the repository: Settings, Secrets and variables, Actions, New repository
 
 Every push to a pull request replaces its `pr-N` pre-release, and every push to `main` replaces
 `latest-debug`. Install both APKs from the same build. The Updater then follows that pull request
-while it is open, and `main` afterwards. Without the secrets, builds still run but publish nothing.
+while it is open, and `main` afterwards. Its "Versions of PhotoSort" list
+switches PhotoSort to any open pull request, `main` or a release without losing anything. That works
+because every build has the same `versionCode` and database version. A pull request that raises either
+must say so, because Android and the database refuse to go back. Without the secrets, builds still run but publish nothing.
 
 ## Releases
 

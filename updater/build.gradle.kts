@@ -40,6 +40,8 @@ android {
         create("beta") {
             initWith(getByName("release"))
             signingConfig = signingConfigs.getByName("debug")
+            // Says which build it is wherever Android shows a version, such as 0.1.0-pr-8.24d616f.
+            versionNameSuffix = "-$buildSource" + if (buildSha.isEmpty()) "" else ".${buildSha.take(7)}"
             matchingFallbacks += "release"
             manifestPlaceholders["buildCommit"] = "sha-$buildSha"
             manifestPlaceholders["buildSource"] = buildSource

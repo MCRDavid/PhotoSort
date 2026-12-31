@@ -20,7 +20,14 @@ object Net {
     private const val RELEASES = "https://api.github.com/repos/MCRDavid/PhotoSort/releases?per_page=30"
     private const val MAX_LIST_BYTES = 5_000_000
 
-    fun releases(): List<Release> = open(RELEASES, "application/vnd.github+json") { conn ->
+    private const val PULLS = "https://api.github.com/repos/MCRDavid/PhotoSort/pulls?state=open&per_page=50"
+
+    fun releases(): List<Release> = ReleaseParser.parse(read(RELEASES))
+
+    /** What each open pull request is called, by tag. */
+    fun titles(): Map<String, String> = ReleaseParser.titles(read(PULLS))
+
+    private fun read(url: String): String = open(url, "application/vnd.github+json") { conn ->
         val out = java.io.ByteArrayOutputStream()
         conn.inputStream.use { input ->
             val buf = ByteArray(64 * 1024)
@@ -31,7 +38,7 @@ object Net {
                 if (out.size() > MAX_LIST_BYTES) throw IOException("GitHub's answer was unexpectedly large")
             }
         }
-        ReleaseParser.parse(out.toString("UTF-8"))
+        out.toString("UTF-8")
     }
 
     /** Downloads to [target]. The file is kept only if its size and SHA-256 are exactly right. */

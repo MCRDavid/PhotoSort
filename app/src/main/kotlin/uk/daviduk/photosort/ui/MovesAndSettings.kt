@@ -39,6 +39,7 @@ import uk.daviduk.photosort.core.ModelFiles
 import uk.daviduk.photosort.data.MoveRecord
 import uk.daviduk.photosort.data.MoveState
 import uk.daviduk.photosort.engine.ChipTest
+import uk.daviduk.photosort.engine.Engines
 
 private val time = DateTimeFormatter.ofPattern("d MMMM yyyy, HH:mm", Locale.UK)
 
@@ -98,7 +99,7 @@ fun MovesScreen(app: PhotoSortApp, back: () -> Unit) {
 @Composable
 fun SettingsScreen(app: PhotoSortApp, back: () -> Unit) {
     val scope = rememberCoroutineScope()
-    val info by load(app) { a -> Triple(a.db.setting("timing"), a.sorter.selfTest(), a.db.setting("graphics")) }
+    val info by load(app) { a -> Triple(a.db.setting("timing"), a.sorter.selfTest(), a.db.setting("graphics")?.let { Engines.graphicsNote(a.db) }) }
     fun save(block: () -> Unit) { scope.launch(Dispatchers.IO) { block(); app.actions.refreshSoon() } }
     Page("Settings", back) { pad ->
         LazyColumn(Modifier.fillMaxSize().padding(pad).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -176,7 +177,7 @@ fun SettingsScreen(app: PhotoSortApp, back: () -> Unit) {
             item {
                 Panel {
                     Text("About", style = MaterialTheme.typography.titleMedium)
-                    Quiet("PhotoSort ${BuildConfig.VERSION_NAME} (${app.build}), GPL-3.0. Everything runs on this phone, and the app has no internet permission.")
+                    Quiet("PhotoSort ${BuildConfig.VERSION_NAME}${if ('-' in BuildConfig.VERSION_NAME) "" else " (${app.build})"}, GPL-3.0. Everything runs on this phone, and the app has no internet permission.")
                     ModelFiles.ALL.forEach { Quiet("${it.title}: ${it.licence}") }
                     Quiet("Face grouping is based on ReFra by IacobIacob01, Apache-2.0.")
                     Quiet("LiteRT and OpenCV: Apache-2.0. Place names: GeoNames, CC BY 4.0.")
