@@ -143,7 +143,7 @@ fun PickScreen(app: PhotoSortApp, groupId: Long, back: () -> Unit) {
             }
             items(photos, key = { it.id }) { p ->
                 val on = p.id in selected
-                PhotoThumb(p, p.isPrivate, Modifier.aspectRatio(1f).selectedBorder(on)) { selected = if (on) selected - p.id else selected + p.id }
+                PhotoThumb(p, p.isPrivate, Modifier.aspectRatio(1f).selectedBorder(on), among = photos) { selected = if (on) selected - p.id else selected + p.id }
             }
         }
     }
@@ -227,12 +227,12 @@ fun GroupScreen(app: PhotoSortApp, id: Long, open: (String) -> Unit, back: () ->
                 val on = p.id in selected
                 PhotoThumb(
                     p, p.isPrivate,
-                    Modifier.aspectRatio(1f).selectedBorder(on),
+                    Modifier.aspectRatio(1f).selectedBorder(on), among = photos,
                 ) { selected = if (on) selected - p.id else selected + p.id }
             }
         }
     }
-    viewing?.let { Viewer(it, it.isPrivate) { viewing = null } }
+    viewing?.let { p -> Viewer(photos.ifEmpty { listOf(p) }, photos.indexOfFirst { it.id == p.id }, p.isPrivate) { viewing = null } }
     deleting?.let { list -> DeleteConfirm(list, { deleting = null }) { selected = emptySet() } }
     val close = { dialog = null }
     when (dialog) {

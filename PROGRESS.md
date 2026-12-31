@@ -29,16 +29,18 @@ explicit check catches explicit photos (only harmless samples are used here).
   notification, worked out from the last minute's speed. Settings lists how long each stage took.
 - Screens: going back returns to the same place in a list. On a person's screen a tap shows the
   whole photo, and several wrong faces can be taken out at once. Holding a photo shows it full
-  screen wherever a tap selects it.
+  screen wherever a tap selects it. Full screen swipes through the photos shown together, and each
+  private one stays blurred until asked for.
 - Deleting, chosen by the user on 31 December 2026: a photo goes to `.PhotoSort bin` and can be put
   back until the bin is emptied, which asks again. This replaces the rule that nothing is deleted.
 - Large collections, after a night's scan of about 14,000 photos ended in a crash:
   - Grouping faces kept every matching pair in memory: 485 MB for one person in 4,000 photos and
     another in 4,000. Now 80 MB, four times as quick, and the same groups in 60 random trials.
     It was not proven to be the crash: Android calls that one a crash inside a library.
-  - Confirmed by the phone's own record of 30 December: suggestions held the database until they were done, so a second change froze the screen. They
-    are now worked out first and saved in one short step, start again when something changes, and
-    never overwrite what the user did meanwhile. The user's changes run off the screen's thread.
+  - Suggestions held the database until they were done, so a second change froze the screen (the
+    phone's own record of 30 December shows exactly this wait). They are now worked out first and
+    saved in one short step, start again when something changes, and never overwrite what the user
+    did meanwhile. The user's changes run off the screen's thread.
   - Settings > Last problem also reads Android's report of a crash inside a library: the signal and
     the names of the functions, never its memory, open files or logs. Next: read the one from
     31 December, 08:36.

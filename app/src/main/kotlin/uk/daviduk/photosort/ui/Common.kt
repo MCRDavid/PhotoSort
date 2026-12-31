@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -172,10 +174,13 @@ fun BitmapBox(bitmap: Bitmap?, description: String, modifier: Modifier, scale: C
     }
 }
 
-/** A photo thumbnail. Private photos are always blurred. Tap for the viewer, or hold when a tap does something else. */
+/**
+ * A photo thumbnail. Private photos are always blurred. Tap for the viewer, or hold when a tap does
+ * something else. The viewer swipes through [among], the photos shown together with this one.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun PhotoThumb(photo: Photo, isPrivate: Boolean, modifier: Modifier = Modifier, viewable: Boolean = true, onClick: (() -> Unit)? = null) {
+fun PhotoThumb(photo: Photo, isPrivate: Boolean, modifier: Modifier = Modifier, viewable: Boolean = true, among: List<Photo> = listOf(photo), onClick: (() -> Unit)? = null) {
     var open by remember { mutableStateOf(false) }
     val bitmap by produceState<Bitmap?>(null, photo.path, photo.modified, isPrivate) { value = Thumbs.load(photo, 320, isPrivate) }
     BitmapBox(
@@ -186,7 +191,7 @@ fun PhotoThumb(photo: Photo, isPrivate: Boolean, modifier: Modifier = Modifier, 
             ) { onClick?.invoke() ?: run { open = true } } else Modifier,
         ),
     )
-    if (open) Viewer(photo, isPrivate) { open = false }
+    if (open) Viewer(among, among.indexOfFirst { it.id == photo.id }, isPrivate) { open = false }
 }
 
 /** Asks before moving photos to the bin. */
@@ -200,30 +205,47 @@ fun DeleteConfirm(photos: List<Photo>, onDismiss: () -> Unit, onDone: () -> Unit
     ) { app.actions.delete(photos); onDone() }
 }
 
-/** Full screen photo. A private one stays blurred until the user asks to see it. [more] adds buttons. */
+/**
+ * Full screen photo, starting at number [start] of [photos]. Swipe left or right for the others.
+ * Each private one stays blurred until the user asks to see that one. [more] adds buttons for the
+ * photo with the number it is given.
+ */
 @Composable
-fun Viewer(photo: Photo, isPrivate: Boolean, more: @Composable () -> Unit = {}, onClose: () -> Unit) {
+fun Viewer(photos: List<Photo>, start: Int, isPrivate: Boolean, more: @Composable (Int) -> Unit = {}, onClose: () -> Unit) {
     val app = LocalContext.current.applicationContext as PhotoSortApp
     val scan by app.scan.collectAsState()
-    var deleting by remember { mutableStateOf(false) }
-    var shown by remember { mutableStateOf(!isPrivate) }
-    val bitmap by produceState<Bitmap?>(null, photo.path, shown) { value = Thumbs.load(photo, if (shown) 2048 else 320, !shown) }
+    // As it was when opened, so photos do not change places while swiping.
+    val list = remember { photos }
+    val pager = rememberPagerState(start.coerceIn(0, list.lastIndex)) { list.size }
+    var deleting by remember { mutableStateOf<Photo?>(null) }
+    var shown by remember { mutableStateOf(setOf<Long>()) }
+    fun canShow(p: Photo) = !(isPrivate || p.isPrivate) || p.id in shown
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.fillMaxSize().background(Color.Black)) {
-            BitmapBox(bitmap, photo.name, Modifier.weight(1f).fillMaxWidth(), if (shown) ContentScale.Fit else ContentScale.Crop)
+            HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth(), beyondViewportPageCount = 1) { n ->
+                val photo = list[n]
+                val show = canShow(photo)
+                val bitmap by produceState<Bitmap?>(null, photo.path, show) { value = Thumbs.load(photo, if (show) 2048 else 320, !show) }
+                BitmapBox(bitmap, if (show) photo.name else "Private photo, blurred", Modifier.fillMaxSize(), if (show) ContentScale.Fit else ContentScale.Crop)
+            }
+            // The buttons are for the photo that has come to rest, never one still sliding in.
+            val n = pager.settledPage
+            val photo = list[n]
+            val still = !pager.isScrollInProgress
             Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(12.dp)) {
-                Text(if (shown) photo.name else "Private photo", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (canShow(photo)) photo.name else "Private photo", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (list.size > 1) Quiet("${n + 1} of ${list.size}. Swipe for the next one.")
                 if (scan != null) Quiet("Stop the scan to delete photos.")
                 Row {
-                    if (!shown) TextButton({ shown = true }) { Text("Show") }
-                    more()
-                    TextButton({ deleting = true }, enabled = scan == null) { Text("Delete") }
+                    if (!canShow(photo)) TextButton({ shown = shown + photo.id }, enabled = still) { Text("Show") }
+                    if (still) more(n)
+                    TextButton({ deleting = photo }, enabled = scan == null && still) { Text("Delete") }
                     Spacer(Modifier.weight(1f))
                     TextButton(onClose) { Text("Close") }
                 }
             }
         }
-        if (deleting) DeleteConfirm(listOf(photo), { deleting = false }, onClose)
+        deleting?.let { DeleteConfirm(listOf(it), { deleting = null }, onClose) }
     }
 }
 

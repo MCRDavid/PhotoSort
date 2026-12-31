@@ -183,8 +183,13 @@ fun PersonScreen(app: PhotoSortApp, id: Long, back: () -> Unit) {
             }
         }
     }
-    viewing?.let { (face, photo) ->
-        Viewer(photo, photo.isPrivate, more = { TextButton({ viewing = null; asking = setOf(face.id) }) { Text("Not them") } }) { viewing = null }
+    viewing?.let { (face, _) ->
+        // Kept as it was when opened, so "Not them" is always about the face on screen.
+        val list = remember(face.id) { shown.orEmpty() }
+        if (list.isNotEmpty()) Viewer(
+            list.map { it.second }, list.indexOfFirst { it.first.id == face.id }, false,
+            more = { n -> TextButton({ viewing = null; asking = setOf(list[n].first.id) }) { Text("Not them") } },
+        ) { viewing = null }
     }
     deleting?.let { list -> DeleteConfirm(list, { deleting = null }) { selected = null } }
     asking?.let { ids ->

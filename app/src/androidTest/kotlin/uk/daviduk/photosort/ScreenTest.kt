@@ -170,6 +170,15 @@ class ScreenTest {
         find("hold one to see it full screen")
         device.wait(Until.findObject(By.desc("coffee0.jpg")), 10_000).longClick()
         val coffee = File(inbox, "coffee0.jpg")
+        // Swipe to the other photo of the group and back, so Delete must be about the one on screen.
+        val at = Regex("[12] of 2").find(find(" of 2.").text)!!.value
+        val other = if (at == "1 of 2") "2 of 2" else "1 of 2"
+        fun swipe(next: Boolean) {
+            val w = device.displayWidth; val y = device.displayHeight / 2
+            device.swipe(if (next) w * 8 / 10 else w * 2 / 10, y, if (next) w * 2 / 10 else w * 8 / 10, y, 15)
+        }
+        swipe(next = at == "1 of 2"); find(other); find("newcat.jpg"); picture("swiped")
+        swipe(next = at != "1 of 2"); find(at); find("coffee0.jpg")
         find("Close"); picture("full-screen"); device.findObject(By.text("Delete")).click()
         find("Delete 1 photo?"); assertTrue(coffee.exists())
         device.findObjects(By.text("Delete")).last().click()
