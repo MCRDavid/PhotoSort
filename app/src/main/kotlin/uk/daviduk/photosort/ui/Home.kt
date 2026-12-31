@@ -105,7 +105,7 @@ fun HomeScreen(app: PhotoSortApp, resumes: Int, onAskPermission: () -> Unit, ope
     val scan by app.scan.collectAsState()
     val message by app.scanMessage.collectAsState()
     var missing by remember { mutableStateOf<List<ModelFile>?>(null) }
-    var updateReady by remember { mutableStateOf(false) }
+    var updateReady by rememberSaveable { mutableStateOf(false) }
     var importing by remember { mutableStateOf<String?>(null) }
     var importProblem by remember { mutableStateOf<String?>(null) }
 
@@ -144,6 +144,8 @@ fun HomeScreen(app: PhotoSortApp, resumes: Int, onAskPermission: () -> Unit, ope
     }
 
     Page("PhotoSort", null) { pad ->
+        // Drawn once everything is known. Half a list would jump, and lose where it was scrolled to.
+        if (counts == null || missing == null) return@Page
         LazyColumn(Modifier.fillMaxSize().padding(pad).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (updateReady) item {
                 Panel(highlight = true) {

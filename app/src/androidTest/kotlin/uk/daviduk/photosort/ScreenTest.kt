@@ -160,8 +160,10 @@ class ScreenTest {
         find("Put back 1 photo"); assertTrue(coffee.exists())
         repeat(2) { find("Back").click(); device.waitForIdle() }
 
-        val before = reach("Settings").visibleBounds
-        device.findObject(By.text("Settings")).click()
+        device.swipe(device.displayWidth / 2, device.displayHeight * 7 / 10, device.displayWidth / 2, device.displayHeight * 4 / 10, 20)
+        SystemClock.sleep(1500)
+        val before = find("Settings").visibleBounds
+        find("Settings").click()
         find("Explicit check limit"); picture("settings")
         find("Back").click(); find("PhotoSort"); SystemClock.sleep(1500)
         assertEquals("home did not stay where it was", before.top.toFloat(), find("Settings").visibleBounds.top.toFloat(), 60f)
