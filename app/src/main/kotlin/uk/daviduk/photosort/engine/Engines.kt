@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.os.SystemClock
 import com.google.ai.edge.litert.Accelerator
 import com.google.ai.edge.litert.CompiledModel
+import com.google.ai.edge.litert.Environment
 import com.google.ai.edge.litert.TensorBuffer
 import java.io.File
 import java.util.concurrent.Callable
@@ -31,6 +32,18 @@ internal interface Runner : AutoCloseable {
     fun run(photo: Bitmap, mean: FloatArray, std: FloatArray): FloatArray
 }
 
+/**
+ * The one connection to the graphics chip, and the one thread that uses it. Both last as long as
+ * the app does. Each model used to open its own and close it when a scan ended, and on an S23 Ultra
+ * the chip's driver crashed the app while closing one (clReleaseContext, 31 December 2026). Closing
+ * a model still gives back the model's own memory.
+ */
+internal object Graphics {
+    val thread: ExecutorService = Executors.newSingleThreadExecutor { work -> Thread(work, "graphics").apply { isDaemon = true } }
+    /** Opened by the first model that needs it, on [thread]. */
+    val connection: Environment by lazy { Environment.create() }
+}
+
 /** One LiteRT model with one image in and one list of numbers out. */
 internal class ImageModel(
     file: File, private val side: Int, vararg accelerators: Accelerator,
@@ -47,7 +60,8 @@ internal class ImageModel(
         val options = CompiledModel.Options(*accelerators)
         if (Accelerator.CPU in accelerators) options.cpuOptions = CompiledModel.CpuOptions(threads)
         if (Accelerator.GPU in accelerators) options.gpuOptions = CompiledModel.GpuOptions(precision = precision)
-        model = CompiledModel.create(file.path, options)
+        // On the processor a model keeps to itself, and closing everything is safe.
+        model = CompiledModel.create(file.path, options, if (Accelerator.GPU in accelerators) Graphics.connection else null)
         input = model.createInputBuffers()
         output = model.createOutputBuffers()
     }
@@ -295,7 +309,7 @@ internal class FastModel(
  * Runs entirely on the phone.
  */
 class Engines(store: ModelStore, db: Db) : AutoCloseable {
-    private val graphics = Executors.newSingleThreadExecutor()
+    private val graphics = Graphics.thread
     private val limit = Settings(db).explicitLimit
     private val explicit = FastModel(
         "explicit", db, opener(store.explicitForGraphics(), 448), graphics, CLIP_MEAN, CLIP_STD,
@@ -408,7 +422,6 @@ class Engines(store: ModelStore, db: Db) : AutoCloseable {
     override fun close() {
         explicit.close()
         similarity.close()
-        graphics.shutdown()
     }
 
     companion object {
