@@ -164,8 +164,36 @@ class ScreenTest {
         // The picture loads a moment after the words.
         assertNotNull(device.wait(Until.findObject(By.desc("Private photo, blurred")), 10_000)); picture("private")
         find("Back").click()
-        reach("Settings").click()
+        // Delete one photo from its full screen view, then put it back.
+        reach("Groups").click()
+        find("Cat cafe").click()
+        find("hold one to see it full screen")
+        device.wait(Until.findObject(By.desc("coffee0.jpg")), 10_000).longClick()
+        val coffee = File(inbox, "coffee0.jpg")
+        // Swipe to the other photo of the group and back, so Delete must be about the one on screen.
+        val at = Regex("[12] of 2").find(find(" of 2.").text)!!.value
+        val other = if (at == "1 of 2") "2 of 2" else "1 of 2"
+        fun swipe(next: Boolean) {
+            val w = device.displayWidth; val y = device.displayHeight / 2
+            device.swipe(if (next) w * 8 / 10 else w * 2 / 10, y, if (next) w * 2 / 10 else w * 8 / 10, y, 15)
+        }
+        swipe(next = at == "1 of 2"); find(other); find("newcat.jpg"); picture("swiped")
+        swipe(next = at != "1 of 2"); find(at); find("coffee0.jpg")
+        find("Close"); picture("full-screen"); device.findObject(By.text("Delete")).click()
+        find("Delete 1 photo?"); assertTrue(coffee.exists())
+        device.findObjects(By.text("Delete")).last().click()
+        find("moved to the bin"); picture("deleted"); assertFalse(coffee.exists())
+        device.findObject(By.text("Undo")).click()
+        find("Put back 1 photo"); assertTrue(coffee.exists())
+        repeat(2) { find("Back").click(); device.waitForIdle() }
+
+        drag(down = true)
+        val before = find("Settings").visibleBounds
+        find("Settings").click()
         find("Explicit check limit"); picture("settings")
+        find("Back").click(); find("PhotoSort"); SystemClock.sleep(1500)
+        assertEquals("home did not stay where it was", before.top.toFloat(), find("Settings").visibleBounds.top.toFloat(), 60f)
+        find("Settings").click(); find("Explicit check limit")
         reach("Graphics chip"); reach("Copy").click(); picture("timings")
         reach("Start test").click()
         // The result is long, so its Copy button can start below the screen.

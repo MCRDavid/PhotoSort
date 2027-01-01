@@ -45,17 +45,26 @@ explicit check catches explicit photos (only harmless samples are used here).
 - The reasons: 0.623 against 0.271, 0.337 against 0.787 and 0.575 against 0.195. All three are near
   the limit, where the processor decides anyway. A way is now given up only when it is wrong on a
   score that would have been believed, or far out. Every way gets a fresh start.
+- Merged on 31 December, the user's choice: PR 9 (Updater versions) and PR 5 (quick mode). PRs 6, 7
+  and 8 build on each other and now include both. The new quick mode rule still needs a phone scan.
 - PR 5 phone timing (112 photos): 869 ms each, but 30 of them were also run on the processor to
   prove the chip, which adds about 170 ms to the average.
 - Every stage of a scan now shows how far it has got and the time left, on screen and in the
   notification, worked out from the last minute's speed. Settings lists how long each stage took.
+- Screens: going back returns to the same place in a list. On a person's screen a tap shows the
+  whole photo, and several wrong faces can be taken out at once. Holding a photo shows it full
+  screen wherever a tap selects it. Full screen swipes through the photos shown together, and each
+  private one stays blurred until asked for.
+- Deleting, chosen by the user on 31 December 2026: a photo goes to `.PhotoSort bin` and can be put
+  back until the bin is emptied, which asks again. This replaces the rule that nothing is deleted.
 - Large collections, after a night's scan of about 14,000 photos ended in a crash:
   - Grouping faces kept every matching pair in memory: 485 MB for one person in 4,000 photos and
     another in 4,000. Now 80 MB, four times as quick, and the same groups in 60 random trials.
     Worth having, but it was not the crash (see below).
-  - Confirmed by the phone's own record of 30 December: suggestions held the database until they were done, so a second change froze the screen. They
-    are now worked out first and saved in one short step, start again when something changes, and
-    never overwrite what the user did meanwhile. The user's changes run off the screen's thread.
+  - Suggestions held the database until they were done, so a second change froze the screen (the
+    phone's own record of 30 December shows exactly this wait). They are now worked out first and
+    saved in one short step, start again when something changes, and never overwrite what the user
+    did meanwhile. The user's changes run off the screen's thread.
   - Settings > Last problem also reads Android's report of a crash inside a library: the signal and
     the names of the functions, never its memory, open files or logs. The one from 31 December, 08:36,
     names the cause: the chip's driver crashed in clReleaseContext while LiteRT closed its connection

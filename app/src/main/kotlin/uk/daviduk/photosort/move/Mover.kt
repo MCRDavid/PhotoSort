@@ -3,11 +3,14 @@ package uk.daviduk.photosort.move
 import android.system.ErrnoException
 import android.system.Os
 import java.io.File
+import java.io.IOException
 import uk.daviduk.photosort.core.MovePlanner
 import uk.daviduk.photosort.data.Db
 import uk.daviduk.photosort.data.MoveRecord
 import uk.daviduk.photosort.data.MoveState
+import uk.daviduk.photosort.data.Photo
 import uk.daviduk.photosort.data.Role
+import uk.daviduk.photosort.scan.Folders
 
 data class MoveResult(val batch: Long, val moved: Int, val problems: List<String>)
 
@@ -18,8 +21,9 @@ class Move(val photoId: Long, val file: File, val folder: File)
  * The only code that changes the user's files, and all it does is rename them. A rename on
  * the same storage does not touch the contents, so dates and EXIF stay as they were.
  *
- * There is no delete and no copy anywhere here. If a rename is not possible, the file stays
- * where it is and the reason is reported.
+ * There is no copy anywhere here. If a rename is not possible, the file stays where it is and the
+ * reason is reported. "Deleting" a photo renames it into a hidden bin folder, so it can be put
+ * back. Only [emptyBin] removes files, and only ones in the bin that the user put there.
  */
 class Mover(private val db: Db, private val changed: (List<String>) -> Unit = {}) {
 
@@ -74,6 +78,27 @@ class Mover(private val db: Db, private val changed: (List<String>) -> Unit = {}
         return MoveResult(records.firstOrNull()?.batch ?: 0, moved, problems)
     }
 
+    /** Moves photos the user no longer wants to the bin on the same storage. */
+    fun toBin(photos: List<Photo>): MoveResult = move(photos.map {
+        val bin = binFor(it.path)
+        try { bin.mkdirs(); File(bin, ".nomedia").createNewFile() } catch (_: IOException) {}
+        Move(it.id, File(it.path), bin)
+    })
+
+    /** Photos in the bin that can still be put back. */
+    fun inBin(): List<MoveRecord> = db.moves().filter { it.state == MoveState.DONE && it.note != EMPTIED && isBin(File(it.to).parentFile) && File(it.to).exists() }
+
+    /** Deletes [records] for good. Called only after the user confirmed it. Returns how many went. */
+    fun emptyBin(records: List<MoveRecord>): Int = records.mapNotNull { db.move(it.id) }.count { r ->
+        val file = File(r.to)
+        // Checked again here, because this is the one step that cannot be undone.
+        if (r.state != MoveState.DONE || !isBin(file.parentFile) || !file.isFile || file.length() != r.bytes) return@count false
+        if (!file.delete()) return@count false
+        db.finishMove(r.id, MoveState.DONE, EMPTIED)
+        db.forgetPhotos(listOf(r.photoId))
+        true
+    }
+
     /** Settles moves that were under way if the app or phone stopped. */
     fun recover() {
         for (r in db.pendingMoves()) {
@@ -104,7 +129,9 @@ class Mover(private val db: Db, private val changed: (List<String>) -> Unit = {}
 
     private fun finish(id: Long, photoId: Long, target: File) = db.inTransaction {
         // A folder made by a move becomes one to learn from. An existing role is kept.
-        db.photoMoved(photoId, target.path, db.folderId(target.parentFile!!.path, Role.LEARN))
+        db.photoMoved(photoId, target.path, db.folderId(target.parentFile!!.path, if (isBin(target.parentFile)) Role.NONE else Role.LEARN))
+        // Nobody in a binned photo counts any more. Put back, it is checked for faces again.
+        if (isBin(target.parentFile)) db.forgetFaces(photoId)
         db.finishMove(id, MoveState.DONE)
     }
 
@@ -132,4 +159,17 @@ class Mover(private val db: Db, private val changed: (List<String>) -> Unit = {}
     }
 
     private class MoveProblem(message: String) : Exception(message)
+
+    companion object {
+        const val EMPTIED = "Deleted for good"
+
+        fun isBin(folder: File?) = folder?.name == Folders.BIN
+
+        /** At the top of the storage the photo is on, because a rename cannot leave it. */
+        fun binFor(path: String): File {
+            val root = Folders.root
+            val top = if (path.startsWith(root.path + "/")) root else File(path.split('/').take(3).joinToString("/"))
+            return File(top, Folders.BIN)
+        }
+    }
 }

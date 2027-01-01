@@ -35,6 +35,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,10 +68,12 @@ fun LockScreen(message: String?, onUnlock: () -> Unit) = Surface(Modifier.fillMa
 fun PhotoSortScreens(app: PhotoSortApp, resumes: Int, onAskPermission: () -> Unit = {}) {
     var path by rememberSaveable { mutableStateOf("home") }
     val here = path.substringAfterLast('/')
-    val back = { path = path.substringBeforeLast('/', "home") }
+    // Remembers how far each screen was scrolled while another is open on top of it.
+    val places = rememberSaveableStateHolder()
+    val back = { val old = path; path = path.substringBeforeLast('/', "home"); if (old != path) places.removeState(old) }
     val open = { next: String -> path = "$path/$next" }
     val id = here.substringAfter(':', "").toLongOrNull() ?: 0
-    when (here.substringBefore(':')) {
+    places.SaveableStateProvider(path) { when (here.substringBefore(':')) {
         "folders" -> FoldersScreen(app, back)
         "review" -> ReviewScreen(app, isPrivate = false, open, back)
         "private" -> ReviewScreen(app, isPrivate = true, open, back)
@@ -82,7 +85,7 @@ fun PhotoSortScreens(app: PhotoSortApp, resumes: Int, onAskPermission: () -> Uni
         "moves" -> MovesScreen(app, back)
         "settings" -> SettingsScreen(app, back)
         else -> HomeScreen(app, resumes, onAskPermission, open)
-    }
+    } }
 }
 
 private class HomeCounts(
@@ -102,7 +105,7 @@ fun HomeScreen(app: PhotoSortApp, resumes: Int, onAskPermission: () -> Unit, ope
     val scan by app.scan.collectAsState()
     val message by app.scanMessage.collectAsState()
     var missing by remember { mutableStateOf<List<ModelFile>?>(null) }
-    var updateReady by remember { mutableStateOf(false) }
+    var updateReady by rememberSaveable { mutableStateOf(false) }
     var importing by remember { mutableStateOf<String?>(null) }
     var importProblem by remember { mutableStateOf<String?>(null) }
 
@@ -141,6 +144,8 @@ fun HomeScreen(app: PhotoSortApp, resumes: Int, onAskPermission: () -> Unit, ope
     }
 
     Page("PhotoSort", null) { pad ->
+        // Drawn once everything is known. Half a list would jump, and lose where it was scrolled to.
+        if (counts == null || missing == null) return@Page
         LazyColumn(Modifier.fillMaxSize().padding(pad).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (updateReady) item {
                 Panel(highlight = true) {

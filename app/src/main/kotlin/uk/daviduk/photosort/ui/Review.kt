@@ -110,7 +110,7 @@ fun ReviewScreen(app: PhotoSortApp, isPrivate: Boolean, open: (String) -> Unit, 
             }
             for (s in d.sections) {
                 item(key = s.key) { SectionHeader(s, show, app, open) { picking = it } }
-                items(s.photos, key = { it.id }) { p -> PhotoRow(app, p, d.folders, isPrivate) { picking = listOf(p) } }
+                items(s.photos, key = { it.id }) { p -> PhotoRow(app, p, s.photos, d.folders, isPrivate) { picking = listOf(p) } }
             }
             item { HorizontalDivider(Modifier.padding(bottom = 24.dp)) }
         }
@@ -150,9 +150,9 @@ private fun SectionHeader(s: Section, show: Review, app: PhotoSortApp, open: (St
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PhotoRow(app: PhotoSortApp, p: Photo, folders: Map<Long, Folder>, isPrivate: Boolean, change: () -> Unit) = Panel {
+private fun PhotoRow(app: PhotoSortApp, p: Photo, among: List<Photo>, folders: Map<Long, Folder>, isPrivate: Boolean, change: () -> Unit) = Panel {
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        PhotoThumb(p, isPrivate, Modifier.size(96.dp))
+        PhotoThumb(p, isPrivate, Modifier.size(96.dp), among = among)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             val target = p.target?.let(folders::get)
             if (target != null) Text(target.name, style = MaterialTheme.typography.titleMedium)
