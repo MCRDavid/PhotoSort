@@ -264,8 +264,8 @@ class Sorter(private val db: Db, private val settings: Settings, places: () -> P
         return parts.joinToString("; ")
     }
 
-    /** Groups all faces into people again, keeping names and the user's corrections. */
-    fun regroupPeople(step: Step = { _, _, _ -> }) {
+    /** Groups all faces into people again, keeping names and the user's corrections. Returns counts for the report. */
+    fun regroupPeople(step: Step = { _, _, _ -> }): String {
         val people = db.people()
         val ids = people.map { it.id }.toSet()
         val faces = db.faces().map {
@@ -291,6 +291,10 @@ class Sorter(private val db: Db, private val settings: Settings, places: () -> P
             }
             db.removeEmptyPeople()
         }
+        val named = people.filter { it.name != null }.map { it.id.toString() }.toSet()
+        val sizes = result.resolved.map { it.second.faceIds.size } + result.fresh.map { it.faceIds.size }.filter { it >= 2 }
+        return "Faces: ${faces.size}, clear ${faces.count(FaceClusterer::sure)}, in groups ${sizes.sum()}, groups ${sizes.size}, largest ${sizes.maxOrNull() ?: 0}, " +
+            "named people ${named.size} (${result.resolved.count { it.first in named }} with faces), corrections ${rules.size}"
     }
 
     fun selfTest(): SelfTest? = db.setting("self_test")?.split(",")?.mapNotNull { it.toIntOrNull() }

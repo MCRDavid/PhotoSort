@@ -5,55 +5,50 @@
  * From ReFra (https://github.com/IacobIonut01/ReFra), commit
  * 2da96cd815158984fc9eed3b2bf794d56d88457a, FaceClusterer.kt.
  * Licence: licences/ReFra-Apache-2.0.txt.
- * Changed for PhotoSort: package name, no longer a suspend function, and no list of every
- * linked pair, which ran out of memory on large collections.
+ * Changed for PhotoSort: package name, no longer a suspend function, and the grouping itself is
+ * new: average likeness between whole groups in place of links between single faces, and people
+ * the user named or corrected are fixed points that can never be joined to each other.
  */
 
 package uk.daviduk.photosort.core
 
 import kotlin.math.sqrt
 
-
 /**
- * Deterministic batch face grouper. Rebuilds every person assignment from scratch over
- * all stored embeddings, so the result never depends on scan order — the fix for the
- * old online nearest-centroid assignment, which split one person into many clusters.
+ * Groups all faces into people again from scratch, so the result does not depend on scan order.
  *
- * Pipeline:
- *  1. Quality gate — tiny/low-confidence faces are kept out of grouping entirely.
- *  2. Union-find over pairwise cosine similarity, honouring user assertions:
- *     INCLUDE links must-link faces to a person, EXCLUDE links and per-media
- *     exclusions cannot-link a face away from a person.
- *  3. Cohesion refinement — members too far from their component centroid are
- *     ejected and re-attached to the best fitting component (or left unassigned),
- *     which limits single-linkage chaining.
- *  4. Components are mapped back onto existing persons by max member overlap,
- *     taking the strongest overlap first across all components so the result does
- *     not depend on component order, preserving user-curated identities (names,
- *     hidden flags, covers).
+ * Linking single faces to each other fails with thousands of them: one blurred face, cartoon or
+ * dog that looks a little like two people joins both, and everyone linked to them. So:
  *
- * Pure Kotlin, no Room/Android deps — unit-testable with synthetic vectors.
+ *  1. Two groups join only when their faces are alike on average, closest groups first.
+ *  2. Everyone the user named or corrected starts as a group of their own: their confirmed faces
+ *     and the largest set of their faces that belong together. Groups of two such people never
+ *     join, and a face taken out of a person never gets back to them.
+ *  3. Small and doubtful faces never help to join anything. Each goes to the group it clearly
+ *     belongs to, or to nobody.
+ *  4. Other groups keep the person that most of their faces had before.
  */
 object FaceClusterer {
 
-    /** Cosine similarity at/above which two faces are linked into one component. */
-    const val LINK_THRESHOLD = 0.50f
+    /** Groups join while their faces are at least this alike on average. OpenCV calls 0.363 the same person for two single faces. */
+    const val JOIN = 0.45f
 
-    /** Above this similarity a pair links unconditionally — confident same-person match. */
-    const val STRONG_LINK_THRESHOLD = 0.62f
+    /** A new person made of only two faces needs more, because there is so little to go on. */
+    const val PAIR = 0.50f
 
-    /**
-     * Marginal links ([LINK_THRESHOLD]..[STRONG_LINK_THRESHOLD]) must additionally be
-     * mutual top-[MUTUAL_K] neighbors — kills single-linkage chaining through
-     * mediocre matches without hurting confident merges.
-     */
-    const val MUTUAL_K = 8
+    /** A doubtful face joins a group of some size that it is this much like on average. */
+    const val ATTACH = 0.50f
+    private const val ATTACH_TO = 3
 
-    /** Members below this similarity to their component centroid get ejected. */
-    const val COHESION_MIN = 0.40f
-
-    /** Minimum normalized-box-area × confidence for a face to take part in grouping. */
+    /** Minimum normalized-box-area x confidence for a face to be used at all. */
     const val MIN_FACE_QUALITY = 0.002f
+
+    /** Below either of these a face is doubtful: it may be far away, blurred, a drawing or an animal. */
+    const val SURE_QUALITY = 0.004f
+    const val SURE_CONFIDENCE = 0.88f
+
+    /** Clear enough to help decide who belongs together. */
+    fun sure(face: Face) = face.quality >= SURE_QUALITY && face.confidence >= SURE_CONFIDENCE
 
     /** IoU at which a stored assertion box matches a live face box. */
     const val LINK_MATCH_IOU = 0.5f
@@ -158,247 +153,131 @@ object FaceClusterer {
             )
         }
         onProgress(0, n)
-
-        val dsu = UnionFind(n)
-        val personIds = persons.mapTo(hashSetOf()) { it.id }
+        val dim = usable[0].embedding.size
         val personById = persons.associateBy { it.id }
+        val current = Array(n) { usable[it].personId?.takeIf { p -> p in personById } }
 
-        // ── Resolve assertions onto live faces ──────────────────────────────
-        // pinnedFacePersons[i]: persons this face was INCLUDE-pinned to (existing only)
-        // excludedPersons[i]:  persons this face may never join (face + media assertions)
-        val pinnedByFace = HashMap<Int, MutableSet<String>>()
-        val excludedByFace = arrayOfNulls<HashSet<String>>(n)
-        val excludedByMedia = HashMap<Long, MutableSet<String>>()
-        mediaAssertions.forEach { assertion ->
-            if (assertion.personId in personIds) {
-                excludedByMedia.getOrPut(assertion.mediaId) { HashSet() } += assertion.personId
+        // The user's corrections, put on the faces as they are now.
+        val pinned = arrayOfNulls<String>(n)
+        val excluded = Array<Set<String>>(n) { emptySet() }
+        val byMedia = usable.indices.groupBy { usable[it].mediaId }
+        for (m in mediaAssertions) if (m.personId in personById) byMedia[m.mediaId]?.forEach { excluded[it] += m.personId }
+        val corrected = HashSet<String>()
+        for (a in faceAssertions) {
+            if (a.personId !in personById) continue
+            fun overlap(i: Int) = usable[i].let { boxIoU(it.left, it.top, it.right, it.bottom, a.left, a.top, a.right, a.bottom) }
+            val i = byMedia[a.mediaId]?.maxByOrNull(::overlap)?.takeIf { overlap(it) >= LINK_MATCH_IOU } ?: continue
+            corrected += a.personId
+            if (a.include) pinned[i] = a.personId else excluded[i] += a.personId
+        }
+        for (i in 0 until n) if (pinned[i] != null && pinned[i] in excluded[i]) pinned[i] = null
+
+        fun sure(i: Int) = sure(usable[i])
+        fun single(i: Int) = Group(intArrayOf(i), usable[i].embedding.copyOf(), pinned[i], excluded[i])
+
+        // Fixed points: for each person the user named or corrected, their confirmed faces and the
+        // largest set of their faces that belong together. The rest of theirs must earn its place.
+        val known = persons.filter { it.curated || it.id in corrected }.map { it.id }.toSet()
+        val start = ArrayList<Group>()
+        val placed = BooleanArray(n)
+        for ((person, theirs) in usable.indices.filter { sure(it) && pinned[it] == null && current[it] in known && current[it] !in excluded[it] }.groupBy { current[it]!! }) {
+            val core = join(theirs.map(::single), dim) {}.maxWithOrNull(compareBy<Group> { it.faces.size }.thenByDescending { it.faces.min() }) ?: continue
+            core.faces.forEach { placed[it] = true }
+            start += Group(core.faces, core.sum, person, core.not)
+        }
+        for (i in 0 until n) if (!placed[i] && (sure(i) || pinned[i] != null)) { start += single(i); placed[i] = true }
+
+        val groups = join(start, dim) { done -> onProgress(done * n / start.size.coerceAtLeast(1), n) }
+
+        // Faces that were doubtful, one by one, against the groups as they stand.
+        val unassigned = ArrayList(unusableFaceIds)
+        val extra = HashMap<Group, MutableList<Int>>()
+        for (i in 0 until n) if (!placed[i]) {
+            var best: Group? = null; var most = ATTACH
+            for (g in groups) {
+                if (g.faces.size < ATTACH_TO || g.person != null && g.person in excluded[i]) continue
+                val like = cosine(usable[i].embedding, g.sum) / g.faces.size
+                if (like >= most) { most = like; best = g }
             }
+            if (best == null) unassigned += usable[i].id else extra.getOrPut(best) { ArrayList() } += i
         }
-
-        fun excludedOf(index: Int): Set<String> {
-            val face = usable[index]
-            val mediaEx = excludedByMedia[face.mediaId]
-            val faceEx = excludedByFace[index]
-            return when {
-                faceEx == null && mediaEx == null -> emptySet()
-                faceEx == null -> mediaEx!!
-                mediaEx == null -> faceEx
-                else -> faceEx + mediaEx
-            }
-        }
-
-        // claimedOf(i): persons the face is attached to right now (pinned or current assignment)
-        fun claimedOf(index: Int): Set<String> {
-            val pinned = pinnedByFace[index]
-            val current = usable[index].personId
-            return when {
-                pinned.isNullOrEmpty() && current == null -> emptySet()
-                pinned.isNullOrEmpty() -> setOf(current!!)
-                current == null -> pinned
-                else -> pinned + current
-            }
-        }
-
-        fun boxIoU(face: Face, l: Float, t: Float, r: Float, b: Float): Float =
-            boxIoU(face.left, face.top, face.right, face.bottom, l, t, r, b)
-
-        // Best-IoU live face per assertion; assertions pointing at deleted persons are ignored.
-        val facesByMedia = usable.indices.groupBy { usable[it].mediaId }
-        faceAssertions.forEach { assertion ->
-            if (assertion.personId !in personIds) return@forEach
-            val match = facesByMedia[assertion.mediaId]
-                ?.maxByOrNull {
-                    boxIoU(usable[it], assertion.left, assertion.top, assertion.right, assertion.bottom)
-                }
-                ?.takeIf {
-                    boxIoU(usable[it], assertion.left, assertion.top, assertion.right, assertion.bottom) >=
-                        LINK_MATCH_IOU
-                } ?: return@forEach
-            if (assertion.include) {
-                pinnedByFace.getOrPut(match) { HashSet() } += assertion.personId
-            } else {
-                (excludedByFace[match] ?: HashSet<String>().also { excludedByFace[match] = it }) +=
-                    assertion.personId
-            }
-        }
-
-        // ── Union-find ──────────────────────────────────────────────────────
-        // Must-link: faces pinned to the same person are one component.
-        val pinnedGroups = HashMap<String, MutableList<Int>>()
-        pinnedByFace.forEach { (index, pins) ->
-            pins.forEach { personId -> pinnedGroups.getOrPut(personId) { ArrayList() } += index }
-        }
-        pinnedGroups.values.forEach { indices ->
-            for (k in 1 until indices.size) dsu.union(indices[0], indices[k])
-        }
-
-        // Cannot-link helper: face i excluded from a person face j claims (or vice versa).
-        fun blocked(i: Int, j: Int): Boolean {
-            val exI = excludedOf(i)
-            val exJ = excludedOf(j)
-            if (exI.isEmpty() && exJ.isEmpty()) return false
-            val claimedI = if (exJ.isEmpty()) emptySet() else claimedOf(i)
-            val claimedJ = if (exI.isEmpty()) emptySet() else claimedOf(j)
-            return exI.any { it in claimedJ } || exJ.any { it in claimedI }
-        }
-
-        // Confident pairs (sim ≥ STRONG) link directly. Marginal ones (sim ≥ LINK) must be
-        // mutual, so only each face's top-MUTUAL_K neighbors are kept. Which pairs link does not
-        // depend on the order, and keeping every pair ran out of memory on large collections.
-        class Neighbor(val j: Int, val sim: Float)
-        val topK = Array(n) { ArrayList<Neighbor>(MUTUAL_K + 1) }
-
-        fun recordNeighbor(i: Int, j: Int, sim: Float) {
-            val list = topK[i]
-            if (list.size < MUTUAL_K) {
-                list += Neighbor(j, sim)
-                return
-            }
-            var minIdx = 0
-            var minSim = Float.MAX_VALUE
-            for (k in list.indices) {
-                if (list[k].sim < minSim) { minSim = list[k].sim; minIdx = k }
-            }
-            if (sim > minSim) list[minIdx] = Neighbor(j, sim)
-        }
-
-        for (i in 0 until n) {
-            val embI = usable[i].embedding
-            for (j in i + 1 until n) {
-                if (blocked(i, j)) continue
-                val sim = cosine(embI, usable[j].embedding)
-                if (sim >= LINK_THRESHOLD) {
-                    if (sim >= STRONG_LINK_THRESHOLD) dsu.union(i, j)
-                    recordNeighbor(i, j, sim)
-                    recordNeighbor(j, i, sim)
-                }
-            }
-            if (i and 0x1FF == 0) onProgress(i, n)
-        }
-        for (i in 0 until n) for (near in topK[i]) {
-            if (near.j > i && near.sim < STRONG_LINK_THRESHOLD && topK[near.j].any { it.j == i }) dsu.union(i, near.j)
-        }
-
-        // ── Components ──────────────────────────────────────────────────────
-        val groups = HashMap<Int, MutableList<Int>>()
-        for (i in 0 until n) groups.getOrPut(dsu.find(i)) { ArrayList() } += i
-        var components: MutableList<List<Int>> = ArrayList(groups.values)
-
-        fun centroidOf(indices: List<Int>): FloatArray {
-            val dim = usable[indices.first()].embedding.size
+        fun component(list: List<Group>): Component {
+            val all = list.flatMap { g -> g.faces.toList() + extra[g].orEmpty() }.sorted()
             val sum = FloatArray(dim)
-            indices.forEach { index ->
-                val emb = usable[index].embedding
-                for (d in 0 until dim) sum[d] += emb[d]
-            }
-            return l2Normalize(FloatArray(dim) { sum[it] / indices.size })
+            for (i in all) for (d in 0 until dim) sum[d] += usable[i].embedding[d]
+            return Component(all.map { usable[it].id }, l2Normalize(sum))
         }
 
-        // ── Cohesion refinement: eject members far from the component centroid ──
-        val outliers = ArrayList<Int>()
-        components = components.mapNotNullTo(ArrayList()) { members ->
-            if (members.size < 3) return@mapNotNullTo members
-            val centroid = centroidOf(members)
-            val (keep, eject) = members.partition {
-                // Pinned faces are must-linked — they may never be ejected.
-                pinnedByFace.containsKey(it) ||
-                    cosine(usable[it].embedding, centroid) >= COHESION_MIN
-            }
-            outliers += eject
-            keep.ifEmpty { null }
-        }.toMutableList()
+        // Someone can look like several different groups, for instance as a child and grown up.
+        val resolved = groups.filter { it.person != null }.groupBy { it.person!! }.map { (p, list) -> p to component(list) }.toMutableList()
 
-        // Re-cluster the outliers among themselves first — a coherent subgroup
-        // (e.g. one odd-looking person) is better kept together than scattered.
-        if (outliers.size >= 2) {
-            val odd = UnionFind(outliers.size)
-            for (i in outliers.indices) {
-                val fi = usable[outliers[i]]
-                for (j in i + 1 until outliers.size) {
-                    if (odd.find(i) == odd.find(j)) continue
-                    if (cosine(fi.embedding, usable[outliers[j]].embedding) >= LINK_THRESHOLD) {
-                        odd.union(i, j)
-                    }
-                }
+        // The others keep the person most of their faces had, biggest claim first.
+        class Claim(val group: Int, val person: String, val faces: Int)
+        val (thin, rest) = groups.filter { it.person == null }.partition { it.faces.size == 2 && (cosine(it.sum, it.sum) - 2) / 2 < PAIR }
+        thin.forEach { g -> g.faces.forEach { unassigned += usable[it].id } }
+        val others = rest.map { component(listOf(it)) }
+        val indexOf = HashMap<Long, Int>(n * 2).apply { for (i in 0 until n) put(usable[i].id, i) }
+        val claims = others.flatMapIndexed { g, c ->
+            val members = c.faceIds.map(indexOf::getValue)
+            members.mapNotNull { current[it] }.filter { it !in known }.groupingBy { it }.eachCount()
+                .filter { (p, _) -> members.none { p in excluded[it] } }.map { (p, count) -> Claim(g, p, count) }
+        }.sortedWith(compareByDescending<Claim> { it.faces }.thenBy { others[it.group].faceIds[0] }.thenBy { it.person })
+        val owner = arrayOfNulls<String>(others.size)
+        val taken = HashSet<String>()
+        for (c in claims) if (owner[c.group] == null && taken.add(c.person)) owner[c.group] = c.person
+        others.forEachIndexed { g, c -> owner[g]?.let { resolved += it to c } }
+        return Result(resolved, others.filterIndexed { g, _ -> owner[g] == null }, unassigned)
+    }
+
+    /** Some faces, the [sum] of their vectors, whose they are if that is known, and who they are not. */
+    private class Group(val faces: IntArray, val sum: FloatArray, val person: String?, val not: Set<String>)
+
+    /**
+     * Joins the closest groups until none are alike enough. The average likeness of two groups is
+     * the product of their sums over the number of pairs, so no list of pairs is kept. Follows
+     * each group to its closest neighbour until two are each other's closest, which gives the same
+     * answer as always searching for the closest two of all. A group with no neighbour close enough
+     * is finished: joining others can only bring their average down.
+     */
+    private fun join(start: List<Group>, dim: Int, onDone: (Int) -> Unit): List<Group> {
+        val live = start.toMutableList<Group?>()
+        var order = live.indices.toList().toIntArray(); var count = order.size
+        val finished = ArrayList<Group>()
+        val chain = ArrayList<Int>()
+        var first = 0
+        while (true) {
+            if (chain.isEmpty()) {
+                while (first < live.size && live[first] == null) first++
+                if (first == live.size) return finished
+                chain += first
             }
-            val oddGroups = HashMap<Int, MutableList<Int>>()
-            for (i in outliers.indices) oddGroups.getOrPut(odd.find(i)) { ArrayList() } += outliers[i]
-            val regrouped = oddGroups.values.filter { it.size >= 2 }
-            if (regrouped.isNotEmpty()) {
-                val regroupedIds = regrouped.flatten().toHashSet()
-                components += regrouped
-                outliers.removeAll { it in regroupedIds }
+            val at = chain.last(); val a = live[at]!!
+            val back = if (chain.size > 1) chain[chain.size - 2] else -1
+            var near = -1; var most = -1f
+            var kept = 0
+            for (k in 0 until count) {
+                val j = order[k]; val b = live[j] ?: continue
+                order[kept++] = j
+                if (j == at || a.person != null && (b.person != null && b.person != a.person || a.person in b.not) || b.person != null && b.person in a.not) continue
+                var like = 0f
+                val x = a.sum; val y = b.sum
+                for (d in 0 until dim) like += x[d] * y[d]
+                like /= a.faces.size.toFloat() * b.faces.size
+                if (like < JOIN) continue
+                // On a tie the one just come from wins, so the search cannot go round in circles.
+                if (like > most || like == most && j == back) { most = like; near = j }
             }
+            count = kept
+            if (near < 0) {
+                finished += a; live[at] = null; chain.removeAt(chain.size - 1); onDone(start.size - count)
+            } else if (near == back) {
+                val b = live[near]!!
+                chain.removeAt(chain.size - 1); chain.removeAt(chain.size - 1)
+                live[at] = null
+                live[near] = Group(a.faces + b.faces, FloatArray(dim) { a.sum[it] + b.sum[it] }, a.person ?: b.person, a.not + b.not)
+                onDone(start.size - count)
+            } else chain += near
         }
-
-        // Remaining outliers re-attach to the best component centroid, else unassigned.
-        val unassigned = ArrayList<Long>()
-        if (outliers.isNotEmpty()) {
-            val centroids = components.map { centroidOf(it) }
-            outliers.forEach { index ->
-                val emb = usable[index].embedding
-                var best = -1
-                var bestSim = LINK_THRESHOLD
-                centroids.forEachIndexed { c, centroid ->
-                    if (components[c].any { blocked(index, it) }) return@forEachIndexed
-                    val sim = cosine(emb, centroid)
-                    if (sim >= bestSim) {
-                        bestSim = sim
-                        best = c
-                    }
-                }
-                if (best >= 0) components[best] += index else unassigned += usable[index].id
-            }
-        }
-        unassigned += unusableFaceIds
-
-        // ── Map components onto existing persons ────────────────────────────
-        // One greedy matching over every (component, person) claim, strongest first, so a person
-        // goes to the component holding most of its faces whatever order components come in.
-        // A user pin outranks any overlap.
-        class Claim(val component: Int, val personId: String, val pins: Int, val overlap: Int)
-
-        fun componentExcludedFrom(memberIdx: List<Int>, personId: String): Boolean =
-            memberIdx.any { personId in excludedOf(it) }
-
-        val claims = ArrayList<Claim>()
-        components.forEachIndexed { c, members ->
-            val pins = HashMap<String, Int>()
-            val overlap = HashMap<String, Int>()
-            members.forEach { index ->
-                pinnedByFace[index]?.forEach { pins[it] = (pins[it] ?: 0) + 1 }
-                usable[index].personId?.let { overlap[it] = (overlap[it] ?: 0) + 1 }
-            }
-            (pins.keys + overlap.keys)
-                .filter { it in personById && !componentExcludedFrom(members, it) }
-                .forEach { claims += Claim(c, it, pins[it] ?: 0, overlap[it] ?: 0) }
-        }
-        val firstFaceId = components.map { members -> members.minOf { usable[it].id } }
-        claims.sortWith(
-            compareByDescending<Claim> { it.pins }
-                .thenByDescending { it.overlap }
-                .thenByDescending { personById.getValue(it.personId).curated }
-                .thenByDescending { personById.getValue(it.personId).faceCount }
-                .thenBy { firstFaceId[it.component] }
-                .thenBy { it.personId }
-        )
-        val owner = arrayOfNulls<String>(components.size)
-        val claimed = HashSet<String>()
-        claims.forEach { claim ->
-            if (owner[claim.component] == null && claimed.add(claim.personId)) {
-                owner[claim.component] = claim.personId
-            }
-        }
-
-        val resolved = ArrayList<Pair<String, Component>>()
-        val fresh = ArrayList<Component>()
-        components.forEachIndexed { c, members ->
-            val component = Component(faceIds = members.map { usable[it].id }, centroid = centroidOf(members))
-            val target = owner[c]
-            if (target != null) resolved += target to component else fresh += component
-        }
-
-        return Result(resolved = resolved, fresh = fresh, unassignedFaceIds = unassigned)
     }
 
     fun cosine(a: FloatArray, b: FloatArray): Float {
@@ -429,36 +308,5 @@ object FaceClusterer {
         val area1 = (r1 - l1).coerceAtLeast(0f) * (b1 - t1).coerceAtLeast(0f)
         val union = area1 + (r2 - l2) * (b2 - t2) - inter
         return if (union <= 0f) 0f else inter / union
-    }
-
-    private class UnionFind(size: Int) {
-        private val parent = IntArray(size) { it }
-        private val rank = ByteArray(size)
-
-        fun find(x: Int): Int {
-            var root = x
-            while (parent[root] != root) root = parent[root]
-            var node = x
-            while (parent[node] != root) {
-                val next = parent[node]
-                parent[node] = root
-                node = next
-            }
-            return root
-        }
-
-        fun union(a: Int, b: Int) {
-            val ra = find(a)
-            val rb = find(b)
-            if (ra == rb) return
-            when {
-                rank[ra] < rank[rb] -> parent[ra] = rb
-                rank[ra] > rank[rb] -> parent[rb] = ra
-                else -> {
-                    parent[rb] = ra
-                    rank[ra]++
-                }
-            }
-        }
     }
 }
