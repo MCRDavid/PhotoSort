@@ -59,17 +59,17 @@ class CoreTest {
 
     private fun releasesJson(tag: String, pre: Boolean, commit: String, digest: String = "sha256:" + "a".repeat(64)) = """
         [{"tag_name":"$tag","prerelease":$pre,"target_commitish":"$commit","assets":[
-          {"name":"photosort-app-x.apk","size":5,"digest":"$digest","browser_download_url":"${ReleaseParser.DOWNLOAD_PREFIX}$tag/photosort-app-x.apk"},
+          {"name":"photosort-app-x.apk","size":5,"digest":"$digest","browser_download_url":"${Repo.PHOTOSORT.downloads}$tag/photosort-app-x.apk"},
           {"name":"photosort-updater-x.apk","size":5,"digest":"$digest","browser_download_url":"https://evil.example/photosort-updater-x.apk"}]}]"""
 
     @Test fun updatesFollowTheRightChannel() {
-        val stable = ReleaseParser.parse(releasesJson("v1.0.10", false, "main"))
+        val stable = ReleaseParser.parse(releasesJson("v1.0.10", false, "main"), Repo.PHOTOSORT)
         val release = InstalledBuild("1.0.9", "", true, "release")
         assertNotNull(UpdateDecision.decide(stable, UpdateTarget.PHOTOSORT, release))
         assertNull(UpdateDecision.decide(stable, UpdateTarget.PHOTOSORT, release.copy(versionName = "1.0.10")))
         // An APK hosted anywhere else is ignored.
         assertNull(UpdateDecision.decide(stable, UpdateTarget.UPDATER, release))
-        val test = ReleaseParser.parse(releasesJson("pr-3", true, "abc"))
+        val test = ReleaseParser.parse(releasesJson("pr-3", true, "abc"), Repo.PHOTOSORT)
         val build = InstalledBuild("1.0.9", "def", false, "pr-3")
         assertNotNull(UpdateDecision.decide(test, UpdateTarget.PHOTOSORT, build))
         assertNull(UpdateDecision.decide(test, UpdateTarget.PHOTOSORT, build.copy(commit = "ABC")))
@@ -80,7 +80,7 @@ class CoreTest {
     }
 
     @Test fun everyBuildCanBeChosen() {
-        fun r(tag: String, commit: String = "c") = ReleaseParser.parse(releasesJson(tag, !tag.startsWith("v"), commit)).single()
+        fun r(tag: String, commit: String = "c") = ReleaseParser.parse(releasesJson(tag, !tag.startsWith("v"), commit), Repo.PHOTOSORT).single()
         val all = listOf(r("pr-9"), r("latest-debug"), r("v0.9.0"), r("pr-10", "abc"), r("odd"), r("pr-x"), r("v0.10.0"))
         assertEquals(listOf("v0.10.0", "v0.9.0", "latest-debug", "pr-10", "pr-9"), UpdateDecision.choices(all, UpdateTarget.PHOTOSORT).map { it.tag })
         assertTrue(UpdateDecision.choices(all, UpdateTarget.UPDATER).isEmpty())
@@ -96,8 +96,29 @@ class CoreTest {
         assertEquals(mapOf("pr-8" to "Bin"), ReleaseParser.titles("""[{"number":8,"title":"Bin"}]"""))
     }
 
+    @Test fun eachAppFollowsItsOwnProject() {
+        val json = releasesJson("pr-3", true, "abc").replace("photosort-app-x", "downloadsort-app-x").replace(Repo.PHOTOSORT.downloads, Repo.DOWNLOADSORT.downloads)
+        val theirs = ReleaseParser.parse(json, Repo.DOWNLOADSORT)
+        assertNotNull(theirs.single().apk(UpdateTarget.DOWNLOADSORT))
+        assertNull(theirs.single().apk(UpdateTarget.PHOTOSORT))
+        // An APK that sits in the other project's releases is not accepted for this one.
+        assertTrue(ReleaseParser.parse(json, Repo.PHOTOSORT).single().assets.isEmpty())
+        assertTrue(ReleaseParser.parse(releasesJson("pr-3", true, "abc"), Repo.DOWNLOADSORT).single().assets.isEmpty())
+
+        // The Updater comes from PhotoSort's PR 3. DownloadSort's PR 3 has nothing to do with it.
+        val updater = InstalledBuild("0.1.0", "def", false, "pr-3")
+        assertEquals("pr-3", UpdateDecision.startingPoint(updater, UpdateTarget.PHOTOSORT).source)
+        val fresh = UpdateDecision.startingPoint(updater, UpdateTarget.DOWNLOADSORT)
+        assertNull(UpdateDecision.decide(theirs, UpdateTarget.DOWNLOADSORT, fresh))
+        assertEquals("latest-debug", UpdateDecision.decide(theirs + theirs.single().copy(tag = "latest-debug"), UpdateTarget.DOWNLOADSORT, fresh)!!.tag)
+        // Once picked by hand, DownloadSort follows its own pull request.
+        assertEquals("pr-3", UpdateDecision.decide(theirs, UpdateTarget.DOWNLOADSORT, updater)!!.tag)
+        val release = UpdateDecision.startingPoint(InstalledBuild("1.2.0", "", true, "release"), UpdateTarget.DOWNLOADSORT)
+        assertNotNull(UpdateDecision.decide(listOf(theirs.single().copy(tag = "v0.1.0", prerelease = false)), UpdateTarget.DOWNLOADSORT, release))
+    }
+
     @Test fun apkWithoutPublishedHashIsIgnored() {
-        assertNull(ReleaseParser.parse(releasesJson("v2.0.0", false, "main", "")).single().apk(UpdateTarget.PHOTOSORT))
+        assertNull(ReleaseParser.parse(releasesJson("v2.0.0", false, "main", ""), Repo.PHOTOSORT).single().apk(UpdateTarget.PHOTOSORT))
     }
 
     @Test fun explicitScoresFromTwoChipsAreComparedFairly() {

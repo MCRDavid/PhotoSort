@@ -12,6 +12,7 @@
 
     <queries>
         <package android:name="uk.daviduk.photosort" />
+        <package android:name="uk.daviduk.downloadsort" />
         <package android:name="moe.shizuku.privileged.api" />
     </queries>
 

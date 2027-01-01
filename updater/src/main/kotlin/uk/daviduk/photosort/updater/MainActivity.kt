@@ -83,12 +83,12 @@ class MainActivity : ComponentActivity() {
         var chosen by remember { mutableStateOf<AppUpdate?>(null) }
         var mode by remember { mutableStateOf(Updates.mode) }
         val wanted = remember(state.version, resumed) { Updates.wanted() }
-        val missing = remember(state, resumed) { Updates.installed(UpdateTarget.PHOTOSORT) == null }
+        val missing = remember(state, resumed) { Updates.APPS.filter { Updates.installed(it) == null } }
         val megabytes = wanted.sumOf { it.bytes } / 1_000_000
 
         Scaffold(topBar = { TopAppBar({ Text("PhotoSort Updater") }) }) { pad ->
             LazyColumn(Modifier.fillMaxSize().padding(pad).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                item { Text("Downloads models and updates for PhotoSort. This app can go online but cannot see your photos or files.") }
+                item { Text("Downloads models and updates for PhotoSort and DownloadSort. This app can go online but cannot see your photos or files.") }
                 state.busy?.let { busy ->
                     item {
                         Block {
@@ -99,11 +99,12 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 state.message?.let { item { Block { Text(it) } } }
-                if (missing && state.updates.none { it.target == UpdateTarget.PHOTOSORT }) item {
+                // Once checked, an app without a main version yet can still be picked from its list of versions.
+                items(missing.filter { t -> state.updates.none { it.target == t } && !state.checked }, key = { "find ${it.name}" }) { t ->
                     Block {
-                        Text("PhotoSort is not installed", style = MaterialTheme.typography.titleMedium)
+                        Text("${t.title} is not installed", style = MaterialTheme.typography.titleMedium)
                         Text("This app can download and install it for you.")
-                        Button({ Updates.check() }, enabled = state.busy == null) { Text("Find PhotoSort") }
+                        Button({ Updates.check() }, enabled = state.busy == null) { Text("Find ${t.title}") }
                     }
                 }
                 state.saved?.let { target ->
@@ -127,9 +128,10 @@ class MainActivity : ComponentActivity() {
                         if (Updates.shizukuNeedsPermission()) TextButton({ try { Shizuku.requestPermission(1) } catch (_: Throwable) {} }) { Text("Use Shizuku to install in one tap") }
                     }
                 }
-                item {
+                // Only PhotoSort has models so far. Left out for somebody who only has DownloadSort.
+                if (UpdateTarget.PHOTOSORT !in missing || UpdateTarget.DOWNLOADSORT in missing) item {
                     Block {
-                        Text("Models", style = MaterialTheme.typography.titleMedium)
+                        Text("Models for PhotoSort", style = MaterialTheme.typography.titleMedium)
                         ModelFiles.ALL.forEach { m ->
                             Text("${m.title}: " + when {
                                 Updates.hasModel(m) -> "ready for PhotoSort"
@@ -144,13 +146,15 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
-                item {
+                items(Updates.APPS, key = { "versions ${it.name}" }) { t ->
                     Block {
-                        val now = remember(state, resumed) { Updates.build(UpdateTarget.PHOTOSORT.packageName) }
-                        Text("Versions of PhotoSort", style = MaterialTheme.typography.titleMedium)
-                        Text("Switch whenever you like. Your folders, choices and scan results stay. PhotoSort then gets updates for the version you picked.")
-                        if (state.choices.isEmpty()) OutlinedButton({ Updates.check() }, enabled = state.busy == null) { Text("Show versions") }
-                        state.choices.forEach { c ->
+                        val now = remember(state, resumed) { Updates.build(t.packageName) }
+                        Text("Versions of ${t.title}", style = MaterialTheme.typography.titleMedium)
+                        Text("Switch whenever you like. What you did in ${t.title} stays. It then gets updates for the version you picked.")
+                        val choices = state.choices.filter { it.target == t }
+                        if (choices.isEmpty() && state.checked) Text("GitHub has none yet.")
+                        else if (choices.isEmpty()) OutlinedButton({ Updates.check() }, enabled = state.busy == null) { Text("Show versions") }
+                        choices.forEach { c ->
                             HorizontalDivider()
                             val r = c.release
                             val standing = UpdateDecision.standing(r, now)
@@ -160,7 +164,7 @@ class MainActivity : ComponentActivity() {
                                 when (standing) { Standing.INSTALLED -> "installed"; Standing.NEWER_PUSH -> "installed, with an update ready"; Standing.OTHER -> null },
                             ).joinToString(", "))
                             if (standing != Standing.INSTALLED) OutlinedButton({
-                                chosen = AppUpdate(UpdateTarget.PHOTOSORT, r.tag, r.apk(UpdateTarget.PHOTOSORT)!!)
+                                chosen = AppUpdate(t, r.tag, r.apk(t)!!)
                                 confirm = if (standing == Standing.OTHER && now != null) "switch" else "update"
                             }, enabled = state.busy == null) { Text(when { now == null -> "Install"; standing == Standing.OTHER -> "Switch to this"; else -> "Update" }) }
                         }
@@ -176,7 +180,7 @@ class MainActivity : ComponentActivity() {
                 item {
                     Block {
                         Text("Check for updates by itself", style = MaterialTheme.typography.titleMedium)
-                        Text("Checks when you open either app. GitHub sees your IP address, as any website does. Nothing is installed until you agree.")
+                        Text("Checks when you open this app or PhotoSort. GitHub sees your IP address, as any website does. Nothing is installed until you agree.")
                         CheckMode.entries.forEach { m ->
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 RadioButton(mode == m, { mode = m; Updates.mode = m }); Text(m.title)
@@ -195,10 +199,10 @@ class MainActivity : ComponentActivity() {
                 DownloadService.start(this)
             }
             "switch" -> chosen?.let { u ->
-                Ask("Switch PhotoSort to ${buildName(u.tag)}?", "${u.asset.bytes / 1_000_000} MB from GitHub. It is checked first, then ${if (Updates.shizukuReady()) "installed through Shizuku" else "saved to your Downloads for you to open"}. A scan stops, and carries on from there when you start it again.$mobile", if (Updates.shizukuReady()) "Download and switch" else "Download", { confirm = null }) { Updates.install(u) }
+                Ask("Switch ${u.target.title} to ${buildName(u.tag)}?", "${u.asset.bytes / 1_000_000} MB from GitHub. It is checked first, then ${if (Updates.shizukuReady()) "installed through Shizuku" else "saved to your Downloads for you to open"}. A scan stops, and carries on from there when you start it again.$mobile", if (Updates.shizukuReady()) "Download and switch" else "Download", { confirm = null }) { Updates.install(u) }
             }
             "update" -> chosen?.let { u ->
-                Ask(if (missing && u.target == UpdateTarget.PHOTOSORT) "Install ${u.target.title}?" else "Update ${u.target.title}?", "${u.asset.bytes / 1_000_000} MB from GitHub. It is checked first, then ${if (Updates.shizukuReady()) "installed through Shizuku" else "saved to your Downloads for you to open"}.$mobile", if (Updates.shizukuReady()) "Download and install" else "Download", { confirm = null }) { Updates.install(u) }
+                Ask(if (u.target in missing) "Install ${u.target.title}?" else "Update ${u.target.title}?", "${u.asset.bytes / 1_000_000} MB from GitHub. It is checked first, then ${if (Updates.shizukuReady()) "installed through Shizuku" else "saved to your Downloads for you to open"}.$mobile", if (Updates.shizukuReady()) "Download and install" else "Download", { confirm = null }) { Updates.install(u) }
             }
         }
     }

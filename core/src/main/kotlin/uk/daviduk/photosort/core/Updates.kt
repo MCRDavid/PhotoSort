@@ -20,10 +20,20 @@ object AllowedHosts {
     }
 }
 
-/** An app that the Updater can update, and what its APK is called in a release. */
-enum class UpdateTarget(val packageName: String, val apkPrefix: String, val title: String) {
-    PHOTOSORT("uk.daviduk.photosort", "photosort-app-", "PhotoSort"),
-    UPDATER("uk.daviduk.photosort.updater", "photosort-updater-", "PhotoSort Updater"),
+/** A project on GitHub whose test builds and releases the Updater reads. Each numbers its pull requests from 1. */
+enum class Repo(val path: String, /** What its apps call their build details. */ val buildKey: String) {
+    PHOTOSORT("MCRDavid/PhotoSort", "photosort"),
+    DOWNLOADSORT("MCRDavid/DownloadSort", "downloadsort"),
+    ;
+
+    val downloads get() = "https://github.com/$path/releases/download/"
+}
+
+/** An app that the Updater can update, where it comes from and what its APK is called in a release. */
+enum class UpdateTarget(val packageName: String, val apkPrefix: String, val title: String, val repo: Repo) {
+    PHOTOSORT("uk.daviduk.photosort", "photosort-app-", "PhotoSort", Repo.PHOTOSORT),
+    DOWNLOADSORT("uk.daviduk.downloadsort", "downloadsort-app-", "DownloadSort", Repo.DOWNLOADSORT),
+    UPDATER("uk.daviduk.photosort.updater", "photosort-updater-", "PhotoSort Updater", Repo.PHOTOSORT),
 }
 
 data class ReleaseAsset(val name: String, val url: String, val bytes: Long, val sha256: String)
@@ -41,10 +51,8 @@ data class Release(
 }
 
 object ReleaseParser {
-    const val DOWNLOAD_PREFIX = "https://github.com/MCRDavid/PhotoSort/releases/download/"
-
-    /** Reads GitHub's "list releases" answer. APKs without a published SHA-256 are ignored. */
-    fun parse(json: String): List<Release> {
+    /** Reads GitHub's "list releases" answer for [repo]. APKs from elsewhere or without a published SHA-256 are ignored. */
+    fun parse(json: String, repo: Repo): List<Release> {
         val array = JSONArray(json)
         return (0 until array.length()).mapNotNull { i ->
             val r = array.getJSONObject(i)
@@ -55,7 +63,7 @@ object ReleaseParser {
                 val name = a.optString("name")
                 val url = a.optString("browser_download_url")
                 val sha = a.optString("digest").removePrefix("sha256:")
-                if (!name.endsWith(".apk") || !url.startsWith(DOWNLOAD_PREFIX) || !SHA.matches(sha)) null
+                if (!name.endsWith(".apk") || !url.startsWith(repo.downloads) || !SHA.matches(sha)) null
                 else ReleaseAsset(name, url, a.optLong("size"), sha.lowercase())
             }
             Release(r.optString("tag_name"), r.optBoolean("prerelease"), r.optString("target_commitish"), assets, r.optString("published_at"))
@@ -110,6 +118,15 @@ object UpdateDecision {
     }
 
     private val PR = Regex("pr-[0-9]{1,8}")
+
+    /**
+     * What to go by for an app that is not installed yet: the same kind of build as the Updater.
+     * Its pull request number means nothing in another project, so main is used there.
+     */
+    fun startingPoint(updater: InstalledBuild, target: UpdateTarget): InstalledBuild = updater.copy(
+        versionName = "0", commit = "",
+        source = if (updater.isRelease || target.repo == UpdateTarget.UPDATER.repo) updater.source else "main",
+    )
 
     /** The newer release for [target], or null when up to date or none exists. */
     fun decide(releases: List<Release>, target: UpdateTarget, build: InstalledBuild): Release? {
