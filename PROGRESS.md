@@ -19,6 +19,12 @@ explicit check catches explicit photos (only harmless samples are used here).
 
 ## Log
 
+### 31 December 2026, one Updater for two apps
+- The Updater now lists, installs, switches and updates DownloadSort builds as well as PhotoSort's. Each
+  app is matched to its own repository, so PR 8 of one is never taken for PR 8 of the other.
+- PhotoSort hears "update ready" only for itself and the Updater, not for DownloadSort.
+- PhotoSort itself is unchanged. Models are still PhotoSort's only, until DownloadSort has some.
+
 ### 28 December 2026
 - Second phone timing (203 photos): 1407 ms each. Similarity now runs on the graphics chip (47 ms
   against 254). The explicit check could not: its steps use five dimensions and treat patches as
