@@ -348,6 +348,8 @@ class Db(context: Context, name: String? = "photosort.db") : SQLiteOpenHelper(co
         c.getFloat(7), c.longOrNull(8),
     )
     fun faces(): List<Face> = query("SELECT id,photo_id,vector,l,t,r,b,confidence,person_id FROM face", row = ::face)
+    /** Which person each face belongs to, by face id. */
+    fun facePeople(): Map<Long, Long?> = query("SELECT id,person_id FROM face") { it.getLong(0) to it.longOrNull(1) }.toMap()
     fun facesOf(personId: Long): List<Face> =
         query("SELECT id,photo_id,vector,l,t,r,b,confidence,person_id FROM face WHERE person_id=? ORDER BY confidence*(r-l)*(b-t) DESC", personId, row = ::face)
     fun face(id: Long): Face? = query("SELECT id,photo_id,vector,l,t,r,b,confidence,person_id FROM face WHERE id=?", id, row = ::face).firstOrNull()

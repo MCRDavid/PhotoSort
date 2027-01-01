@@ -49,6 +49,20 @@ explicit check catches explicit photos (only harmless samples are used here).
   prove the chip, which adds about 170 ms to the average.
 - Every stage of a scan now shows how far it has got and the time left, on screen and in the
   notification, worked out from the last minute's speed. Settings lists how long each stage took.
+- Large collections, after a night's scan of about 14,000 photos ended in a crash:
+  - Grouping faces kept every matching pair in memory: 485 MB for one person in 4,000 photos and
+    another in 4,000. Now 80 MB, four times as quick, and the same groups in 60 random trials.
+    Worth having, but it was not the crash (see below).
+  - Confirmed by the phone's own record of 30 December: suggestions held the database until they were done, so a second change froze the screen. They
+    are now worked out first and saved in one short step, start again when something changes, and
+    never overwrite what the user did meanwhile. The user's changes run off the screen's thread.
+  - Settings > Last problem also reads Android's report of a crash inside a library: the signal and
+    the names of the functions, never its memory, open files or logs. The one from 31 December, 08:36,
+    names the cause: the chip's driver crashed in clReleaseContext while LiteRT closed its connection
+    to the chip, as it did after every scan. Now one connection and one thread last as long as the
+    app, so that call is not made. An emulator has no such chip, so only a phone can prove it.
+  - Settings > Last problem says why PhotoSort last stopped, without messages that could name a photo.
+  - The scan rests about half the time while Android says the phone is warm.
 - The scan says why a part is slower (proving the graphics chip, checking earlier photos again).
   "Show details" opens a live view: the photo just checked, its score, faces and time, and how warm
   the phone is. Hidden to start with, and previews are made only while it is open. Private photos

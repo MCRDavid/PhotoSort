@@ -76,6 +76,9 @@ class FolderMatcher(
     }
 
     val isEmpty get() = folders.isEmpty()
+    private val privateIds = this.folders.filter { it.isPrivate }.map { it.id }.toSet()
+    val hasPrivate get() = privateIds.isNotEmpty()
+    fun isPrivate(folderId: Long) = folderId in privateIds
 
     private class Scored(val features: DoubleArray, val evidence: Evidence)
 

@@ -230,7 +230,8 @@ private fun ScanDetails(scan: uk.daviduk.photosort.scan.ScanProgress) = Column(v
         val heat = context.getSystemService(PowerManager::class.java).currentThermalStatus
         add("phone is " + when {
             heat <= PowerManager.THERMAL_STATUS_NONE -> "cool"
-            heat < PowerManager.THERMAL_STATUS_SEVERE -> "warm, so it may slow down"
+            heat < PowerManager.THERMAL_STATUS_MODERATE -> "a little warm"
+            heat < PowerManager.THERMAL_STATUS_SEVERE -> "warm, so the scan takes rests"
             else -> "too hot, so the scan waits"
         })
     }

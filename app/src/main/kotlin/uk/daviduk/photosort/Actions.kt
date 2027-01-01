@@ -3,6 +3,8 @@ package uk.daviduk.photosort
 import java.io.File
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import uk.daviduk.photosort.core.PhotoClusterer
@@ -22,33 +24,29 @@ class Actions(private val app: PhotoSortApp) {
     private var refresh: Job? = null
 
     /** Works out suggestions again shortly after the last change, using the new answers. */
-    fun refreshSoon() {
+    @Synchronized fun refreshSoon() {
         app.changed()
         refresh?.cancel()
         refresh = app.scope.launch {
-            delay(1200)
-            withContext(app.work) { app.sorter.refresh() }
+            val job = coroutineContext.job
+            delay(3000)
+            // Stops part way when the user changes something else, and then starts again.
+            withContext(app.work) { app.sorter.refresh { _, _, _ -> job.ensureActive() } }
             app.changed()
         }
     }
 
-    fun approve(photos: List<Photo>) {
-        db.setReview(photos.filter { it.target != null }.map { it.id }, Review.APPROVED)
-        app.changed()
+    /** Saves the user's choice in order, off the screen's own thread, so the app never waits for it. */
+    private fun edit(refresh: Boolean = true, block: () -> Unit) {
+        app.scope.launch(app.edits) { block(); if (refresh) refreshSoon() else app.changed() }
     }
 
-    fun skip(photos: List<Photo>) {
-        db.setReview(photos.map { it.id }, Review.SKIPPED)
-        app.changed()
-    }
-
-    fun reopen(photos: List<Photo>) {
-        db.setReview(photos.map { it.id }, Review.OPEN)
-        refreshSoon()
-    }
+    fun approve(photos: List<Photo>) = edit(false) { db.setReview(photos.filter { it.target != null }.map { it.id }, Review.APPROVED) }
+    fun skip(photos: List<Photo>) = edit(false) { db.setReview(photos.map { it.id }, Review.SKIPPED) }
+    fun reopen(photos: List<Photo>) = edit { db.setReview(photos.map { it.id }, Review.OPEN) }
 
     /** The user picked a folder. This approves the photo and teaches the matcher. */
-    fun change(photos: List<Photo>, target: Folder) {
+    fun change(photos: List<Photo>, target: Folder) = edit {
         db.inTransaction {
             if (target.role == Role.PRIVATE) {
                 db.setPrivacy(photos.filter { it.queue != Queue.PRIVATE }.map { it.id }, true)
@@ -67,13 +65,11 @@ class Actions(private val app: PhotoSortApp) {
             db.setChosen(ids, target.id)
             db.setReview(ids, Review.APPROVED)
         }
-        refreshSoon()
     }
 
-    fun setPrivate(photos: List<Photo>, isPrivate: Boolean) {
+    fun setPrivate(photos: List<Photo>, isPrivate: Boolean) = edit {
         db.setPrivacy(photos.map { it.id }, isPrivate)
         db.dropPrivateFaces(app.settings.explicitLimit)
-        refreshSoon()
     }
 
     /** Records a new folder. It is made on the phone only when photos are moved into it. */
@@ -85,32 +81,27 @@ class Actions(private val app: PhotoSortApp) {
         return db.folder(id)!!
     }
 
-    fun setRole(path: String, role: Role) {
-        db.setRole(db.folderId(path), role)
-        refreshSoon()
-    }
+    fun setRole(path: String, role: Role) = edit { db.setRole(db.folderId(path), role) }
 
     // Groups
 
-    fun renameGroup(id: Long, name: String) { db.renameGroup(id, name.trim()); app.changed() }
+    fun renameGroup(id: Long, name: String) = edit(false) { db.renameGroup(id, name.trim()) }
     /** Joins [ids] into the first one, which takes [name]. */
-    fun mergeGroups(ids: List<Long>, name: String) {
+    fun mergeGroups(ids: List<Long>, name: String) = edit(false) {
         db.inTransaction {
             ids.drop(1).forEach { db.mergeGroups(it, ids.first()) }
             db.renameGroup(ids.first(), name.trim())
         }
-        app.changed()
     }
-    fun rejectGroup(id: Long) { db.rejectGroup(id); app.changed() }
+    fun rejectGroup(id: Long) = edit(false) { db.rejectGroup(id) }
 
     /** A group the user made. Later scans keep it as it is. */
-    fun makeGroup(name: String, photos: List<Photo>, isPrivate: Boolean) {
+    fun makeGroup(name: String, photos: List<Photo>, isPrivate: Boolean) = edit {
         db.inTransaction { db.putInGroup(photos.map { it.id }, db.addGroup(name.trim(), isPrivate, edited = true, emptyList())) }
-        refreshSoon()
     }
 
-    fun addToGroup(groupId: Long, photos: List<Photo>) { db.putInGroup(photos.map { it.id }, groupId); refreshSoon() }
-    fun takeOutOfGroup(photos: List<Photo>) { db.takeOutOfGroup(photos.map { it.id }); refreshSoon() }
+    fun addToGroup(groupId: Long, photos: List<Photo>) = edit { db.putInGroup(photos.map { it.id }, groupId) }
+    fun takeOutOfGroup(photos: List<Photo>) = edit { db.takeOutOfGroup(photos.map { it.id }) }
 
     /** Splits a group where its photos differ most. Returns how many parts it made. */
     fun autoSplit(groupId: Long): Int {
@@ -131,22 +122,22 @@ class Actions(private val app: PhotoSortApp) {
 
     // People
 
-    fun namePerson(id: Long, name: String) { db.namePerson(id, name.trim().ifEmpty { null }); refreshSoon() }
+    fun namePerson(id: Long, name: String) = edit { db.namePerson(id, name.trim().ifEmpty { null }) }
 
     /** Joins people into one: a named one if there is one, otherwise the one in most photos. */
-    fun mergePeople(ids: Collection<Long>) {
+    fun mergePeople(ids: Collection<Long>) = edit {
         val people = db.people().filter { it.id in ids }.sortedWith(compareBy({ it.name == null }, { -it.faces }))
-        val keep = people.firstOrNull() ?: return
+        val keep = people.firstOrNull() ?: return@edit
         db.inTransaction { people.drop(1).forEach { db.mergePeople(it.id, keep.id) } }
-        refreshSoon()
     }
 
-    fun notThisPerson(faceId: Long) {
-        val face = db.face(faceId) ?: return
-        val person = face.personId ?: return
-        db.addFaceRule(face, person, include = false)
-        db.setFacePerson(faceId, null)
-        refreshSoon()
+    fun notThisPerson(faceId: Long) = edit {
+        val face = db.face(faceId) ?: return@edit
+        val person = face.personId ?: return@edit
+        db.inTransaction {
+            db.addFaceRule(face, person, include = false)
+            db.setFacePerson(faceId, null)
+        }
     }
 
     // Moves. Each is called only after the user confirmed it on screen.
@@ -172,6 +163,8 @@ class Actions(private val app: PhotoSortApp) {
     suspend fun undo(records: List<MoveRecord>): MoveResult = moving { app.mover.undo(records) }
 
     private suspend fun moving(block: () -> MoveResult): MoveResult {
+        // Anything the user just chose is saved first.
+        withContext(app.edits) {}
         val result = withContext(app.work) { block() }
         refreshSoon()
         return result

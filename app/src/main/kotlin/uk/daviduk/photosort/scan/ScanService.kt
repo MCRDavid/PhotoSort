@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.IBinder
 import android.os.PowerManager
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import kotlinx.coroutines.launch
@@ -65,6 +66,7 @@ class ScanService : Service() {
                 }
                 app.scanMessage.value = if (cancelled) "Scan stopped. The photos done so far are ready to review, and the next scan carries on from here." else "Scan finished."
             } catch (e: Throwable) {
+                app.problems.note("stopped a scan", e)
                 app.scanMessage.value = "The scan stopped: ${e.message ?: e.javaClass.simpleName}"
             } finally {
                 lock.release()
@@ -83,10 +85,16 @@ class ScanService : Service() {
         return state.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
     }
 
-    /** Lets the phone cool down when Android says it is very warm. */
+    private var restedAt = 0L
+
+    /** Works about half the time while Android says the phone is warm, and not at all while it is hot. */
     private fun waitIfHot() {
         val power = getSystemService(PowerManager::class.java)
+        if (power.currentThermalStatus >= PowerManager.THERMAL_STATUS_MODERATE && restedAt > 0) {
+            Thread.sleep((SystemClock.elapsedRealtime() - restedAt).coerceIn(0, 3000))
+        }
         while (!cancelled && power.currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE) Thread.sleep(2000)
+        restedAt = SystemClock.elapsedRealtime()
     }
 
     private fun notification(p: ScanProgress) = NotificationCompat.Builder(this, CHANNEL)

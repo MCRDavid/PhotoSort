@@ -7,7 +7,6 @@ import com.google.ai.edge.litert.Accelerator
 import java.io.File
 import java.util.concurrent.Callable
 import java.util.concurrent.ExecutionException
-import java.util.concurrent.Executors
 import uk.daviduk.photosort.core.ExplicitScore
 import uk.daviduk.photosort.core.ModelFiles
 import uk.daviduk.photosort.data.Db
@@ -73,14 +72,13 @@ class ChipTest(private val store: ModelStore, private val db: Db, private val bu
         }
     }
 
-    /** One graphics thread for each try, because some drivers insist on a single thread. */
+    /** On the same thread and connection as a scan, because some drivers insist on a single thread. */
     private fun attempt(
         way: Way, file: File, side: Int, mean: FloatArray, std: FloatArray,
         pictures: List<Bitmap>, tests: Int, right: List<FloatArray>, compare: (List<FloatArray>, List<FloatArray>) -> String,
     ): String {
-        val thread = Executors.newSingleThreadExecutor()
         try {
-            return thread.submit(Callable {
+            return Graphics.thread.submit(Callable {
                 val t0 = SystemClock.elapsedRealtime()
                 ImageModel(file, side, *way.chips, precision = way.precision).use { m ->
                     m.run(pictures[0], mean, std)
@@ -95,8 +93,6 @@ class ChipTest(private val store: ModelStore, private val db: Db, private val bu
         } catch (e: ExecutionException) {
             val why = e.cause ?: e
             return "failed, " + (why.message ?: why.javaClass.simpleName).lineSequence().first().substringAfterLast("ERROR: ").take(120)
-        } finally {
-            thread.shutdown()
         }
     }
 

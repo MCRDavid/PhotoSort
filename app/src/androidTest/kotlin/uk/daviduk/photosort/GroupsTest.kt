@@ -15,6 +15,7 @@ import uk.daviduk.photosort.core.Vectors
 import uk.daviduk.photosort.data.Db
 import uk.daviduk.photosort.data.Face
 import uk.daviduk.photosort.data.Queue
+import uk.daviduk.photosort.data.Review
 import uk.daviduk.photosort.data.Role
 import uk.daviduk.photosort.data.Settings
 import uk.daviduk.photosort.scan.Sorter
@@ -96,5 +97,55 @@ class GroupsTest {
         sorter.regroupPeople()
         assertEquals(5, db.people().single { it.id == people[0].id }.faces)
         assertNull(db.face(face.id)!!.personId)
+    }
+
+    /** Runs [change] on another thread, as the app does, and says how long it had to wait. */
+    private fun meanwhile(change: () -> Unit): Long {
+        val t = System.nanoTime()
+        val thread = Thread(change).also { it.start() }
+        thread.join(5000)
+        assertTrue("the user's change had to wait", !thread.isAlive)
+        return (System.nanoTime() - t) / 1_000_000
+    }
+
+    @Test fun changesMadeDuringTheWorkDoNotWaitAndAreKept() {
+        val a = noise(768)
+        val photos = (0..4).map { photo("a$it.jpg", near(a)) }
+        var waits = 0L; var changed = false
+        sorter.refresh { stage, _, _ ->
+            if (stage == "Making groups" && !changed) {
+                changed = true
+                waits = meanwhile { db.setReview(listOf(photos[0]), Review.SKIPPED); db.takeOutOfGroup(listOf(photos[1])) }
+            }
+        }
+        assertTrue("$waits ms", changed && waits < 2000)
+        assertEquals(Review.SKIPPED, db.photo(photos[0])!!.review)
+        assertEquals("the rest are grouped", 1, photos.drop(2).map(::groupOf).distinct().size)
+        // Another go, as every change asks for, takes in what was missed.
+        sorter.refresh()
+        assertNull(groupOf(photos[0])); assertNull(groupOf(photos[1]))
+        assertEquals(Queue.GROUPED, db.photo(photos[2])!!.queue)
+
+        // Stopping part way changes nothing.
+        val before = photos.map { db.photo(it) }
+        try { sorter.refresh { stage, _, _ -> if (stage == "Making groups") throw InterruptedException() } } catch (_: InterruptedException) {}
+        assertEquals(before, photos.map { db.photo(it) })
+    }
+
+    @Test fun onePersonInThousandsOfPhotos() {
+        val a = noise(128); val v = Vectors.normalise(noise(768))
+        val ids = db.inTransaction {
+            (0 until 5000).map { n -> photo("p$n.jpg", v).also { db.saveFaces(it, listOf(Face(0, it, near(a, 0.4f), 0.3f, 0.3f, 0.6f, 0.6f, 0.95f, null))) } }
+        }
+        sorter.regroupPeople()
+        assertEquals(listOf(5000), db.people().map { it.faces })
+        // A face taken out while faces are being grouped stays out.
+        val face = db.facesOf(db.people()[0].id).first()
+        var changed = false
+        sorter.regroupPeople { _, _, _ ->
+            if (!changed) { changed = true; meanwhile { db.addFaceRule(face, face.personId!!, false); db.setFacePerson(face.id, null) } }
+        }
+        assertNull(db.face(face.id)!!.personId)
+        assertEquals(ids.size - 1, db.people()[0].faces)
     }
 }
