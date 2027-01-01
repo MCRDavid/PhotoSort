@@ -48,8 +48,10 @@ class InstallTest {
         ParcelFileDescriptor.AutoCloseInputStream(pipe).use { i -> apk.outputStream().use(i::copyTo) }
 
         // The wrong app, or a damaged file, is never handed over.
-        Updates.installFile(apk, UpdateTarget.UPDATER)
-        assertEquals("The download is a different app, so it was rejected.", Updates.state.value.message)
+        for (other in listOf(UpdateTarget.UPDATER, UpdateTarget.DOWNLOADSORT)) {
+            Updates.installFile(apk, other)
+            assertEquals("The download is a different app, so it was rejected.", Updates.state.value.message)
+        }
         val broken = File(app.cacheDir, "broken.apk").apply { writeBytes(apk.inputStream().use { it.readNBytes(200_000) }) }
         Updates.installFile(broken, UpdateTarget.PHOTOSORT)
         assertEquals("The download is not a valid app.", Updates.state.value.message)
@@ -68,7 +70,7 @@ class InstallTest {
 
         // The list of versions, without asking GitHub.
         val asset = ReleaseAsset("photosort-app-x.apk", "https://github.com/x", 90_000_000, "a".repeat(64))
-        fun build(tag: String, title: String) = Choice(Release(tag, true, "24d616f8", listOf(asset), "2026-12-31T12:57:59Z"), title)
+        fun build(tag: String, title: String) = Choice(UpdateTarget.PHOTOSORT, Release(tag, true, "24d616f8", listOf(asset), "2026-12-31T12:57:59Z"), title)
         Updates.state.value = UpdaterState(checked = true, choices = listOf(build("latest-debug", ""), build("pr-8", "Full screen photos and a bin"), build("pr-5", "Quick mode")))
         app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         waitFor("the Updater did not open again", 30) { device.hasObject(By.textContains("PhotoSort Updater")) }
@@ -79,6 +81,17 @@ class InstallTest {
         }
         device.takeScreenshot(File(File("/sdcard/Download/photosort-shots").apply { mkdirs() }, "updater-versions.png"))
         for (t in listOf("Main version", "PR 8: Full screen", "PR 5: Quick mode", "Build 24d616f")) assertTrue(t, device.hasObject(By.textContains(t)))
+
+        // DownloadSort has its own list, which does not mix with PhotoSort's.
+        val theirs = Choice(UpdateTarget.DOWNLOADSORT, Release("pr-1", true, "77a1b2c3", listOf(asset.copy(name = "downloadsort-app-x.apk")), "2026-12-31T12:57:59Z"), "First build")
+        Updates.state.value = UpdaterState(checked = true, choices = listOf(theirs))
+        val later = SystemClock.uptimeMillis() + 30_000
+        while (!device.hasObject(By.textContains("PR 1: First build")) && SystemClock.uptimeMillis() < later) {
+            device.swipe(device.displayWidth / 2, device.displayHeight * 7 / 10, device.displayWidth / 2, device.displayHeight * 4 / 10, 20)
+            SystemClock.sleep(800)
+        }
+        for (t in listOf("Versions of DownloadSort", "PR 1: First build", "Build 77a1b2c")) assertTrue(t, device.hasObject(By.textContains(t)))
+        device.takeScreenshot(File("/sdcard/Download/photosort-shots", "updater-downloadsort.png"))
         Updates.state.value = UpdaterState()
     }
 
