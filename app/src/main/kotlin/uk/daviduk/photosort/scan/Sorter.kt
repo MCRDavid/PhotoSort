@@ -24,6 +24,9 @@ import uk.daviduk.photosort.data.Review
 import uk.daviduk.photosort.data.Role
 import uk.daviduk.photosort.data.Settings
 
+/** Tells the scan how far a stage has got: its name, how many are done, and out of how many. */
+typealias Step = (stage: String, done: Float, total: Int) -> Unit
+
 /** Turns stored model results into suggestions and proposed groups. Uses no models itself. */
 class Sorter(private val db: Db, private val settings: Settings, places: () -> Places, subjects: () -> Subjects) {
     private val places by lazy(places)
@@ -79,12 +82,12 @@ class Sorter(private val db: Db, private val settings: Settings, places: () -> P
     }
 
     /** Works out every suggestion and group again. Keeps approvals and the user's own edits. */
-    fun refresh(train: Boolean = false) {
+    fun refresh(train: Boolean = false, step: Step = { _, _, _ -> }) {
         val people = db.namedPeople()
         val names = db.people().filter { it.name != null }.associate { it.id to it.name!! }
         val known = known(people)
         if (train) {
-            val result = known.matcher.train(strong = settings.strongMatch)
+            val result = known.matcher.train(strong = settings.strongMatch) { n, all -> step("Testing suggestions on your folders", n.toFloat(), all) }
             db.setSetting("weights", known.matcher.weights.joinToString(","))
             db.setSetting("self_test", "${result.tested},${result.right},${result.strong},${result.strongRight}")
         }
@@ -96,8 +99,10 @@ class Sorter(private val db: Db, private val settings: Settings, places: () -> P
             val keepGroups = db.groups().associateBy { it.id }
             val ungroupable = db.ungroupable()
             val loose = ArrayList<Photo>(); val privateLoose = ArrayList<Photo>()
+            var done = 0
             for (f in folders.values) {
                 for (p in db.photosIn(f.id)) {
+                    step("Working out suggestions", (done++).toFloat(), known.vectors.size)
                     val v = known.vectors[p.id]
                     if (f.role != Role.SORT || v == null) {
                         if (p.queue != Queue.NONE && f.role != Role.SORT) db.saveSuggestion(p.id, Queue.NONE, null, 0f, "")
@@ -130,16 +135,16 @@ class Sorter(private val db: Db, private val settings: Settings, places: () -> P
                     }
                 }
             }
-            group(loose, known.vectors, isPrivate = false, people, names)
-            group(privateLoose, known.vectors, isPrivate = true, emptyMap(), emptyMap())
+            group(loose, known.vectors, isPrivate = false, people, names) { step("Making groups", it * loose.size, loose.size) }
+            group(privateLoose, known.vectors, isPrivate = true, emptyMap(), emptyMap()) { step("Making private groups", it * privateLoose.size, privateLoose.size) }
         }
         db.dropPrivateFaces(limit)
         db.removeEmptyPeople()
     }
 
-    private fun group(photos: List<Photo>, vectors: Map<Long, FloatArray>, isPrivate: Boolean, people: Map<Long, Set<Long>>, names: Map<Long, String>) {
+    private fun group(photos: List<Photo>, vectors: Map<Long, FloatArray>, isPrivate: Boolean, people: Map<Long, Set<Long>>, names: Map<Long, String>, onProgress: (Float) -> Unit) {
         val ordered = photos.sortedWith(compareBy({ it.takenAt ?: Long.MAX_VALUE }, { it.path }))
-        val clusters = PhotoClusterer.cluster(ordered.map { vectors.getValue(it.id) }, settings.groupSimilarity)
+        val clusters = PhotoClusterer.cluster(ordered.map { vectors.getValue(it.id) }, settings.groupSimilarity, onProgress)
         var number = 1
         val used = db.groups().map { it.name }.toHashSet()
         for (c in clusters.filter { it.size >= MIN_GROUP }) {
@@ -229,7 +234,7 @@ class Sorter(private val db: Db, private val settings: Settings, places: () -> P
     }
 
     /** Groups all faces into people again, keeping names and the user's corrections. */
-    fun regroupPeople() {
+    fun regroupPeople(step: Step = { _, _, _ -> }) {
         val people = db.people()
         val ids = people.map { it.id }.toSet()
         val faces = db.faces().map {
@@ -238,6 +243,7 @@ class Sorter(private val db: Db, private val settings: Settings, places: () -> P
         val rules = db.faceRules().map { FaceClusterer.FaceAssertion(it.photoId, it.l, it.t, it.r, it.b, it.personId.toString(), it.include) }
         val result = FaceClusterer.cluster(
             faces, people.map { FaceClusterer.PersonSeed(it.id.toString(), it.name != null, it.faces) }, rules, emptyList(),
+            onProgress = { n, all -> step("Grouping faces", n.toFloat(), all) },
         )
         db.inTransaction {
             faces.forEach { db.setFacePerson(it.id, null) }

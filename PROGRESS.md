@@ -47,6 +47,12 @@ explicit check catches explicit photos (only harmless samples are used here).
   score that would have been believed, or far out. Every way gets a fresh start.
 - PR 5 phone timing (112 photos): 869 ms each, but 30 of them were also run on the processor to
   prove the chip, which adds about 170 ms to the average.
+- Every stage of a scan now shows how far it has got and the time left, on screen and in the
+  notification, worked out from the last minute's speed. Settings lists how long each stage took.
+- The scan says why a part is slower (proving the graphics chip, checking earlier photos again).
+  "Show details" opens a live view: the photo just checked, its score, faces and time, and how warm
+  the phone is. Hidden to start with, and previews are made only while it is open. Private photos
+  are never shown. Time per photo also gives the chip's own time and how often it was checked.
 - Fourth phone timing (113 photos): 714 ms each, both big models on the graphics chip. The chip
   test on the phone: explicit check 302 ms the exact way against 696, right on 30 of 30 photos.
   The quick way was wrong on 6 of 30, so scores from the version that used it are worked out

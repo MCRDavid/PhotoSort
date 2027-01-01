@@ -7,6 +7,7 @@ import java.util.concurrent.Callable
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
+import uk.daviduk.photosort.core.Pace
 import uk.daviduk.photosort.data.Db
 import uk.daviduk.photosort.data.Photo
 import uk.daviduk.photosort.data.Role
@@ -28,6 +29,8 @@ data class Timing(
     /** The part of [photos] and [wall] from while the app was open on screen. */
     val openPhotos: Int = 0,
     val openWall: Long = 0,
+    /** Whether the photo just done is private, so its picture must not be shown. */
+    val hidden: Boolean = false,
 ) {
     val average get() = if (photos == 0) 0 else wall / photos
     fun describe(explicitOn: String, similarityOn: String): String = if (photos == 0) "No photos timed yet" else buildString {
@@ -39,12 +42,59 @@ data class Timing(
     }
 }
 
+/** One finished photo, for the details on the scan screen. Never a picture of a private photo. */
+class Look(val preview: Bitmap?, val isPrivate: Boolean, val line: String)
+
 data class ScanProgress(
     val stage: String,
     val done: Int = 0,
     val total: Int = 0,
     val timing: Timing = Timing(),
-)
+    /** Milliseconds left in this stage, or null while it is too early to say. */
+    val left: Long? = null,
+    /** Milliseconds for each photo lately. */
+    val each: Float? = null,
+    /** Why this part is slower, or what it is for. */
+    val note: String? = null,
+    /** The latest photos, newest first. Empty unless the details are open. */
+    val looks: List<Look> = emptyList(),
+) {
+    /** How far this stage has got, for the screen and the notification. */
+    val summary get() = when {
+        total <= 0 -> ""
+        left == null -> "%,d of %,d".format(done, total)
+        else -> "%,d of %,d, ${Pace.words(left)}".format(done, total)
+    }
+}
+
+/** Adds the time left to each report, and remembers how long every stage took. */
+private class Stages(private val report: (ScanProgress) -> Unit) {
+    private val pace = Pace(SystemClock::elapsedRealtime)
+    private var stage = ""
+    private var from = 0L
+    private var first = 0
+    private var last = ScanProgress("")
+    private val took = ArrayList<String>()
+
+    fun show(p: ScanProgress, done: Float = p.done.toFloat()) {
+        if (p.stage != stage) {
+            finish()
+            stage = p.stage; from = SystemClock.elapsedRealtime(); first = p.done
+            pace.start(done)
+        }
+        last = p.copy(left = if (p.total > 0) pace.left(done, p.total.toFloat()) else null, each = pace.each)
+        report(last)
+    }
+
+    private fun finish() {
+        if (stage.isEmpty()) return
+        val ms = SystemClock.elapsedRealtime() - from
+        val n = last.done - first
+        if (ms >= 1000) took += "$stage: ${ms / 1000} s" + if (n > 0) ", %,d done".format(n) else ""
+    }
+
+    fun end(): String { finish(); stage = ""; return took.joinToString("\n") }
+}
 
 /** Reads photos and stores what the models say. Never changes, moves or deletes a file. */
 class Scanner(private val db: Db, private val settings: Settings, private val sorter: Sorter) {
@@ -54,8 +104,13 @@ class Scanner(private val db: Db, private val settings: Settings, private val so
         cancelled: () -> Boolean,
         waitIfHot: () -> Unit = {},
         onScreen: () -> Boolean = { true },
-        report: (ScanProgress) -> Unit,
+        build: String = "",
+        /** Whether the scan screen is showing the details. Previews are made only then. */
+        details: () -> Boolean = { false },
+        progress: (ScanProgress) -> Unit,
     ) {
+        val stages = Stages(progress)
+        val report: (ScanProgress) -> Unit = { stages.show(it) }
         report(ScanProgress("Looking for photos"))
         val folders = db.folders().filter { it.role != Role.NONE }
         folders.forEach { syncFolder(it.id, File(it.path)) }
@@ -73,12 +128,15 @@ class Scanner(private val db: Db, private val settings: Settings, private val so
         val total = example.size + sort.size
         var timing = Timing()
         var done = 0
+        val looks = ArrayDeque<Look>()
         if (total > 0 || doubtful()) {
-            report(ScanProgress("Loading the models", 0, total))
+            report(ScanProgress("Loading the models", 0, total, note = "Also trying the graphics chip on test pictures, to see whether it is quick and right."))
             val reader = Executors.newSingleThreadExecutor()
             try { openEngines().use { engines ->
                 checkAgain(engines, cancelled, waitIfHot, report)
                 fun work(list: List<Pair<Photo, Role>>, stage: String, privateLook: ((Photo) -> Boolean)?) {
+                    if (list.isEmpty() || cancelled()) return
+                    report(ScanProgress(stage, done, total, timing, note = proving(engines), looks = looks.toList()))
                     val waiting = ArrayDeque<Future<Opened>>()
                     var next = 0
                     try {
@@ -97,8 +155,15 @@ class Scanner(private val db: Db, private val settings: Settings, private val so
                             val t0 = SystemClock.elapsedRealtime()
                             val opened = waiting.removeFirst()
                             try {
-                                val now = opened.get().use { analyse(engines, photo, role, limit, privateLook, timing, it) }
-                                val took = SystemClock.elapsedRealtime() - t0
+                                val watched = details() && onScreen()
+                                if (!watched) looks.clear()
+                                var took = 0L
+                                val now = opened.get().use {
+                                    analyse(engines, photo, role, limit, privateLook, timing, it).also { n ->
+                                        took = SystemClock.elapsedRealtime() - t0
+                                        if (watched) { looks.addFirst(look(photo.id, it.bitmap, took, n)); if (looks.size > LOOKS) looks.removeLast() }
+                                    }
+                                }
                                 val open = onScreen() && now.photos > timing.photos
                                 timing = now.copy(
                                     last = took, wall = timing.wall + took,
@@ -113,7 +178,7 @@ class Scanner(private val db: Db, private val settings: Settings, private val so
                                 })
                             }
                             done++
-                            report(ScanProgress(stage, done, total, timing))
+                            report(ScanProgress(stage, done, total, timing, note = proving(engines), looks = looks.toList()))
                         }
                     } finally {
                         waiting.forEach { try { it.get().close() } catch (_: Throwable) {} }
@@ -124,15 +189,18 @@ class Scanner(private val db: Db, private val settings: Settings, private val so
                 work(example, "Learning from your folders", null)
                 val looksPrivate = if (cancelled()) null else sorter.privateLook()
                 work(sort, "Checking photos to sort", looksPrivate)
-                if (timing.photos > 0) db.setSetting("timing", timing.describe(engines.explicitOn, engines.similarityOn))
+                if (timing.photos > 0) db.setSetting("timing", listOf(timing.describe(engines.explicitOn, engines.similarityOn), engines.describeWork()).filter { it.isNotEmpty() }.joinToString("\n"))
                 db.setSetting("graphics", Engines.graphicsNote(db))
             } } finally { reader.shutdown() }
         }
         // After a stop too, so the photos done so far can be reviewed. The next scan carries on from there.
-        report(ScanProgress("Grouping faces", done, total, timing))
-        sorter.regroupPeople()
-        report(ScanProgress("Working out suggestions", done, total, timing))
-        sorter.refresh(train = true)
+        val step: Step = { stage, n, all -> stages.show(ScanProgress(stage, n.toInt(), all, timing), n) }
+        report(ScanProgress("Grouping faces", timing = timing))
+        sorter.regroupPeople(step)
+        report(ScanProgress("Getting ready to suggest", timing = timing))
+        sorter.refresh(train = true, step)
+        db.setSetting("stages", listOf("PhotoSort $build", stages.end()).joinToString("\n").trim())
+        progress(ScanProgress("Finished", done, total, timing))
     }
 
     private fun isExplicit(p: Photo, limit: Float) = p.privacy ?: ((p.explicit ?: 1f) >= limit)
@@ -159,16 +227,32 @@ class Scanner(private val db: Db, private val settings: Settings, private val so
         var faced = 0
         // The explicit answer is always in before any face work. None for private folders,
         // flagged photos, or photos that match a private folder.
-        if (role != Role.PRIVATE && !isExplicit(current, limit) && (current.privacy == false || privateLook?.invoke(current) != true)) {
+        val hidden = role == Role.PRIVATE || isExplicit(current, limit) || (current.privacy != false && privateLook?.invoke(current) == true)
+        if (!hidden) {
             val t = SystemClock.elapsedRealtime()
             db.saveFaces(photo.id, engines.faces(photo.id, bitmap))
             faceTime = SystemClock.elapsedRealtime() - t
             faced = 1
         }
         return before.copy(
-            photos = before.photos + 1, read = before.read + read, explicit = before.explicit + explicitMs,
+            hidden = hidden, photos = before.photos + 1, read = before.read + read, explicit = before.explicit + explicitMs,
             similarity = before.similarity + similarityMs, faces = before.faces + faceTime, facePhotos = before.facePhotos + faced,
         )
+    }
+
+    private fun proving(engines: Engines) = engines.proving?.let { (n, all) ->
+        "Proving the graphics chip on your photos: $n of $all. Each answer is worked out twice, so this part is slower."
+    }
+
+    private fun look(id: Long, bitmap: Bitmap, took: Long, now: Timing): Look {
+        if (now.hidden) return Look(null, true, "private, $took ms")
+        val scale = LOOK_SIDE / maxOf(bitmap.width, bitmap.height).toFloat()
+        val small = Bitmap.createScaledBitmap(bitmap, (bitmap.width * scale).toInt().coerceAtLeast(1), (bitmap.height * scale).toInt().coerceAtLeast(1), true)
+        // The scan recycles its own copy, and a photo of exactly this size is not copied.
+        val preview = if (small === bitmap) bitmap.copy(Bitmap.Config.ARGB_8888, false) else small
+        val explicit = db.photo(id)?.explicit ?: 0f
+        val faces = db.faceCount(id)
+        return Look(preview, false, "explicit %.3f, %s, $took ms".format(explicit, if (faces == 1) "1 face" else "$faces faces"))
     }
 
     /** A photo in memory. The graphics chip may still be reading it, so closing waits for that. */
@@ -194,7 +278,7 @@ class Scanner(private val db: Db, private val settings: Settings, private val so
         for ((n, photo) in list.withIndex()) {
             if (cancelled()) return
             waitIfHot()
-            report(ScanProgress("Checking earlier photos again", n, list.size))
+            report(ScanProgress("Checking earlier photos again", n, list.size, note = proving(engines) ?: "An earlier version may have got some of these scores wrong. This happens once."))
             try {
                 val bitmap = PhotoReader.decode(File(photo.path), Engines.PHOTO_SIDE)
                 try { db.setExplicit(photo.id, engines.explicitScore(bitmap)) } finally { bitmap.recycle() }
@@ -215,7 +299,7 @@ class Scanner(private val db: Db, private val settings: Settings, private val so
         else -> db.setting("gpu3_explicit_why") == "it gave different answers"
     }
 
-    private companion object { const val AHEAD = 3 }
+    private companion object { const val AHEAD = 3; const val LOOKS = 5; const val LOOK_SIDE = 360f }
 
     /** Matches the database to the folder: adds new photos, forgets missing ones. */
     private fun syncFolder(folderId: Long, dir: File) {

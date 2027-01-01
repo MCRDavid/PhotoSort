@@ -18,13 +18,14 @@ import uk.daviduk.photosort.data.Db
  * result, so it must never hold a path, a name, a date or anything else about a photo.
  * It changes nothing that a scan uses.
  */
-class ChipTest(private val store: ModelStore, private val db: Db, private val report: (String) -> Unit) {
+class ChipTest(private val store: ModelStore, private val db: Db, private val build: String, private val report: (String) -> Unit) {
     private val lines = ArrayList<String>()
 
     /** Saved line by line: if the chip's software crashes the app, the last line shows where. */
     private fun note(line: String) { lines += line; db.setSetting(RESULT, lines.joinToString("\n")) }
 
     fun run() {
+        note("PhotoSort $build")
         note("${Build.MANUFACTURER} ${Build.MODEL}, ${Build.SOC_MODEL}, Android ${Build.VERSION.RELEASE}")
         report("opening photos")
         val pictures = ArrayList<Bitmap>(Engines.testPictures())

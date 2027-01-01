@@ -132,6 +132,13 @@ internal class FastModel(
     private val key = "gpu7_$name"
     @Volatile private var way: Way? = null
     val on get() = if (gpu != null) "GPU" else "CPU"
+    /** How many photos have been worked out twice so far, and how many must be before the chip is trusted. */
+    val proving get() = if (gpu != null && runs < proof) runs to proof else null
+    /** Work so far: on the chip, and on the processor to check the chip. */
+    var chipRuns = 0; private set
+    var chipMs = 0L; private set
+    var checks = 0; private set
+    var checkMs = 0L; private set
 
     init { start() }
 
@@ -220,12 +227,15 @@ internal class FastModel(
             return slow(photo)
         }
         runs++
+        chipRuns++; chipMs += fast.ms
         if (runs == PROVEN) db.setSetting(key, "yes")
         if (runs > proof && runs % EVERY != 0 && fast.values.all { it.isFinite() } && !unsure(fast.values)) {
             unchecked = true
             return fast.values
         }
+        val t = SystemClock.elapsedRealtime()
         val sure = slow(photo)
+        checks++; checkMs += SystemClock.elapsedRealtime() - t
         if (!same(fast.values, sure)) tryNextWay("wrong on a photo, ${brief(fast.values, sure)}")
         else if (runs == UNPROVEN) way?.let { db.setSetting("${key}_proven", it.title) }
         return sure
@@ -303,6 +313,15 @@ class Engines(store: ModelStore, db: Db) : AutoCloseable {
     /** "GPU" or "CPU", shown with the timings. */
     val explicitOn get() = explicit.on
     val similarityOn get() = similarity.on
+    /** While the graphics chip is still proving itself: photos worked out twice so far, and in all. */
+    val proving get() = explicit.proving ?: similarity.proving
+    /** Answers worked out twice so far. */
+    val checks get() = explicit.checks + similarity.checks
+
+    /** For Settings: what the graphics chip took by itself, and how much went on checking it. */
+    fun describeWork() = listOf("explicit check" to explicit, "similarity" to similarity).filter { it.second.chipRuns > 0 }.joinToString("\n") { (title, m) ->
+        "Graphics chip alone, $title: ${m.chipMs / m.chipRuns} ms" + if (m.checks > 0) ". Checked by the processor ${m.checks} of ${m.chipRuns} times, ${m.checkMs / m.checks} ms each" else ""
+    }
     private val finder: FaceDetectorYN
     private val matcher: FaceRecognizerSF
 

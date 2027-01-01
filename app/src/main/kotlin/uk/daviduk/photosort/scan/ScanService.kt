@@ -52,6 +52,8 @@ class ScanService : Service() {
                     cancelled = { cancelled },
                     waitIfHot = ::waitIfHot,
                     onScreen = ::onScreen,
+                    build = app.build,
+                    details = { app.scanDetails.value },
                 ) { p ->
                     app.scan.value = p
                     val now = System.currentTimeMillis()
@@ -89,8 +91,8 @@ class ScanService : Service() {
 
     private fun notification(p: ScanProgress) = NotificationCompat.Builder(this, CHANNEL)
         .setSmallIcon(R.drawable.ic_launcher_foreground)
-        .setContentTitle("PhotoSort is scanning")
-        .setContentText(if (p.total > 0) "${p.done} of ${p.total} photos" else p.stage)
+        .setContentTitle(p.stage)
+        .setContentText(p.summary.ifEmpty { "PhotoSort is scanning" })
         .setProgress(p.total, p.done, p.total == 0)
         .setOngoing(true)
         .setOnlyAlertOnce(true)

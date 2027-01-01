@@ -47,9 +47,11 @@ class ScanTest {
 
     @After fun tearDown() { if (::db.isInitialized) db.close(); TestFiles.reset() }
 
+    private val reports = ArrayList<ScanProgress>()
+
     private fun scan(): ScanProgress {
         var last = ScanProgress("")
-        scanner.scan({ Engines(app.models, db) }, { false }) { last = it }
+        scanner.scan({ Engines(app.models, db) }, { false }, details = { true }) { last = it; reports += it }
         return last
     }
 
@@ -105,6 +107,20 @@ class ScanTest {
         val end = scan()
         Log.i("PhotoSortTest", "timing: ${db.setting("timing")}")
         assertTrue(end.timing.average > 0)
+        // No stage may look stuck: each says how far it has got.
+        for (stage in listOf("Checking photos to sort", "Testing suggestions on your folders", "Working out suggestions", "Making groups")) {
+            val shown = reports.filter { it.stage == stage }
+            assertTrue("$stage: ${shown.map { it.summary }}", shown.isNotEmpty() && shown.all { it.total > 0 && it.done <= it.total })
+        }
+        assertTrue("no time left was shown", reports.any { it.left != null && it.summary.endsWith(" left") })
+        assertTrue("${db.setting("stages")}", db.setting("stages")!!.contains("Checking photos to sort"))
+        // Every photo is counted, the first of each stage too.
+        val stages = db.setting("stages")!!
+        assertTrue(stages, Regex("Learning from your folders: \\d+ s, 8 done").containsMatchIn(stages))
+        // The live details show 8 ordinary photos, and only words for the 5 private ones.
+        val looks = reports.flatMap { it.looks }.distinct()
+        assertEquals(looks.joinToString { it.line }, listOf(8, 5), listOf(looks.count { it.preview != null }, looks.count { it.isPrivate }))
+        assertTrue(looks.none { it.isPrivate && (it.preview != null || "explicit" in it.line) })
         fun find(name: String) = db.photosIn(inboxId).first { it.name == name }
 
         // Location survives, which needs ACCESS_MEDIA_LOCATION.

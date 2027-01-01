@@ -190,13 +190,14 @@ class FolderMatcher(
      * count, and reports how often the right folder came first.
      * Photos in private folders are tested on similarity only.
      */
-    fun train(maxPhotos: Int = 800, strong: Float = 0.7f): SelfTest {
+    fun train(maxPhotos: Int = 800, strong: Float = 0.7f, onProgress: (done: Int, total: Int) -> Unit = { _, _ -> }): SelfTest {
         if (folders.size < 2) return SelfTest(0, 0, 0, 0)
         val step = (examples.size / maxPhotos).coerceAtLeast(1)
         val everywhere = BooleanArray(folders.size) { true }
         val rows = ArrayList<DoubleArray>(); val labels = ArrayList<Int>()
         val tests = ArrayList<Pair<Int, Array<Scored?>>>()
         for (i in examples.indices step step) {
+            onProgress(i, examples.size)
             val e = examples[i]
             val f = slot.getValue(e.folderId)
             val scored = score(e.photo, !folders[f].isPrivate, everywhere, leaveOut = true)

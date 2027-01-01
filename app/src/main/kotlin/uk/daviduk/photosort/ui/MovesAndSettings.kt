@@ -126,9 +126,10 @@ fun SettingsScreen(app: PhotoSortApp, back: () -> Unit) {
                 Panel {
                     Text("Time per photo", style = MaterialTheme.typography.titleMedium)
                     val times = info?.first
+                    val stages by load(app) { a -> a.db.setting("stages") ?: "" }
                     if (times == null) Quiet("Known after a scan.") else {
                         // Screenshots are blocked, so the text can be copied instead.
-                        val all = listOfNotNull(times, info?.third?.let { "Graphics chip\n$it" }).joinToString("\n\n")
+                        val all = listOfNotNull(times, stages?.takeIf { it.isNotEmpty() }?.let { "Stages of the last scan\n$it" }, info?.third?.let { "Graphics chip\n$it" }).joinToString("\n\n")
                         Quiet(all)
                         val context = LocalContext.current
                         TextButton({
@@ -162,7 +163,7 @@ fun SettingsScreen(app: PhotoSortApp, back: () -> Unit) {
             item {
                 Panel {
                     Text("About", style = MaterialTheme.typography.titleMedium)
-                    Quiet("PhotoSort ${BuildConfig.VERSION_NAME}, GPL-3.0. Everything runs on this phone, and the app has no internet permission.")
+                    Quiet("PhotoSort ${BuildConfig.VERSION_NAME}${if ('-' in BuildConfig.VERSION_NAME) "" else " (${app.build})"}, GPL-3.0. Everything runs on this phone, and the app has no internet permission.")
                     ModelFiles.ALL.forEach { Quiet("${it.title}: ${it.licence}") }
                     Quiet("Face grouping is based on ReFra by IacobIacob01, Apache-2.0.")
                     Quiet("LiteRT and OpenCV: Apache-2.0. Place names: GeoNames, CC BY 4.0.")
