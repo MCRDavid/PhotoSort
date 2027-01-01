@@ -38,6 +38,20 @@ class InstallTest {
         }
     }
 
+    /** Scrolls down until every one of [texts] has been seen. The first may be off the top by the time the last shows. */
+    private fun readDown(vararg texts: String) {
+        val left = texts.toMutableSet()
+        val end = SystemClock.uptimeMillis() + 30_000
+        SystemClock.sleep(800)
+        while (true) {
+            left.removeAll { device.hasObject(By.textContains(it)) }
+            if (left.isEmpty()) return
+            assertTrue("not in the list: $left", SystemClock.uptimeMillis() < end)
+            device.swipe(device.displayWidth / 2, device.displayHeight * 7 / 10, device.displayWidth / 2, device.displayHeight * 5 / 10, 20)
+            SystemClock.sleep(800)
+        }
+    }
+
     @Test fun savesACheckedPhotoSortForTheUserToOpen() {
         assertNull("PhotoSort must not be installed yet", Updates.installed(UpdateTarget.PHOTOSORT))
         app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -74,23 +88,13 @@ class InstallTest {
         Updates.state.value = UpdaterState(checked = true, choices = listOf(build("latest-debug", ""), build("pr-8", "Full screen photos and a bin"), build("pr-5", "Quick mode")))
         app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         waitFor("the Updater did not open again", 30) { device.hasObject(By.textContains("PhotoSort Updater")) }
-        val end = SystemClock.uptimeMillis() + 30_000
-        while (!device.hasObject(By.textContains("PR 5: Quick mode")) && SystemClock.uptimeMillis() < end) {
-            device.swipe(device.displayWidth / 2, device.displayHeight * 7 / 10, device.displayWidth / 2, device.displayHeight * 4 / 10, 20)
-            SystemClock.sleep(800)
-        }
+        readDown("Main version", "PR 8: Full screen", "PR 5: Quick mode", "Build 24d616f")
         device.takeScreenshot(File(File("/sdcard/Download/photosort-shots").apply { mkdirs() }, "updater-versions.png"))
-        for (t in listOf("Main version", "PR 8: Full screen", "PR 5: Quick mode", "Build 24d616f")) assertTrue(t, device.hasObject(By.textContains(t)))
 
         // DownloadSort has its own list, which does not mix with PhotoSort's.
         val theirs = Choice(UpdateTarget.DOWNLOADSORT, Release("pr-1", true, "77a1b2c3", listOf(asset.copy(name = "downloadsort-app-x.apk")), "2026-12-31T12:57:59Z"), "First build")
         Updates.state.value = UpdaterState(checked = true, choices = listOf(theirs))
-        val later = SystemClock.uptimeMillis() + 30_000
-        while (!device.hasObject(By.textContains("PR 1: First build")) && SystemClock.uptimeMillis() < later) {
-            device.swipe(device.displayWidth / 2, device.displayHeight * 7 / 10, device.displayWidth / 2, device.displayHeight * 4 / 10, 20)
-            SystemClock.sleep(800)
-        }
-        for (t in listOf("Versions of DownloadSort", "PR 1: First build", "Build 77a1b2c")) assertTrue(t, device.hasObject(By.textContains(t)))
+        readDown("Versions of DownloadSort", "PR 1: First build", "Build 77a1b2c")
         device.takeScreenshot(File("/sdcard/Download/photosort-shots", "updater-downloadsort.png"))
         Updates.state.value = UpdaterState()
     }
