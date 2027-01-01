@@ -19,6 +19,17 @@ explicit check catches explicit photos (only harmless samples are used here).
 
 ## Log
 
+### 1 January 2027 (face grouping)
+- The phone showed one person's group holding friends, cartoons and dogs, and named people joined.
+  Cause: faces were linked one to another, so one in-between face joined two whole groups, and
+  nothing stopped two named people becoming one.
+- Groups now join on average likeness. Named and corrected people never join each other. Small or
+  doubtful faces only go to a group they clearly match. Grouping again needs no new face work.
+- Seven new tests on made-up vectors: the old code fails four, the new passes all. 10,000 faces
+  took 8 s here. Not yet measured on varied real faces; the scan report now has counts for that.
+- Found with the one sample face: blur leaves the finder's confidence high (0.90) but ruins the
+  face vector (likeness 0.11 to the sharp one). A sharpness check would need faces read again.
+
 ### 31 December 2026, one Updater for two apps
 - The Updater now lists, installs, switches and updates DownloadSort builds as well as PhotoSort's. Each
   app is matched to its own repository, so PR 8 of one is never taken for PR 8 of the other.
