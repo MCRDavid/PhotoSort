@@ -27,4 +27,12 @@ class LargeTest {
         assertTrue("used $most bytes", most < 150_000_000)
         assertEquals(listOf(4000, 4000), result.fresh.map { it.faceIds.size })
     }
+
+    @Test fun manyPeopleInThousandsOfPhotos() {
+        val all = faces(500, 20, 0.9f)
+        val t = System.nanoTime()
+        val groups = FaceClusterer.cluster(all, emptyList(), emptyList(), emptyList()).fresh.filter { it.faceIds.size > 1 }
+        println("10000 faces of 500 people: ${(System.nanoTime() - t) / 1_000_000} ms, ${groups.size} groups")
+        assertTrue(groups.all { g -> g.faceIds.map { (it - 1) % 500 }.toSet().size == 1 })
+    }
 }

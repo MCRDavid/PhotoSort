@@ -196,10 +196,10 @@ class Scanner(private val db: Db, private val settings: Settings, private val so
         // After a stop too, so the photos done so far can be reviewed. The next scan carries on from there.
         val step: Step = { stage, n, all -> stages.show(ScanProgress(stage, n.toInt(), all, timing), n) }
         report(ScanProgress("Grouping faces", timing = timing))
-        sorter.regroupPeople(step)
+        val faces = sorter.regroupPeople(step)
         report(ScanProgress("Getting ready to suggest", timing = timing))
         sorter.refresh(train = true, step)
-        db.setSetting("stages", listOf("PhotoSort $build", stages.end()).joinToString("\n").trim())
+        db.setSetting("stages", listOf("PhotoSort $build", stages.end(), faces).joinToString("\n").trim())
         progress(ScanProgress("Finished", done, total, timing))
     }
 
